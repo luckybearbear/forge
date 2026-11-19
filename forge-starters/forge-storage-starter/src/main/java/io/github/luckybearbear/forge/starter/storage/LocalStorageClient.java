@@ -28,7 +28,7 @@ public class LocalStorageClient implements StorageClient {
     @Override
     public String store(InputStream content, String filename, String contentType) {
         String key = YearMonth.now().format(MONTH_DIR) + "/" + UUID.randomUUID() + extensionOf(filename);
-        Path target = baseDir.resolve(key);
+        Path target = resolveKey(key);
         try {
             Files.createDirectories(target.getParent());
             Files.copy(content, target, StandardCopyOption.REPLACE_EXISTING);
@@ -41,7 +41,7 @@ public class LocalStorageClient implements StorageClient {
     @Override
     public InputStream read(String key) {
         try {
-            return Files.newInputStream(baseDir.resolve(key));
+            return Files.newInputStream(resolveKey(key));
         } catch (IOException e) {
             throw new UncheckedIOException("本地存储读取失败: " + key, e);
         }
@@ -50,7 +50,7 @@ public class LocalStorageClient implements StorageClient {
     @Override
     public void delete(String key) {
         try {
-            Files.deleteIfExists(baseDir.resolve(key));
+            Files.deleteIfExists(resolveKey(key));
         } catch (IOException e) {
             throw new UncheckedIOException("本地存储删除失败: " + key, e);
         }
@@ -58,12 +58,42 @@ public class LocalStorageClient implements StorageClient {
 
     @Override
     public boolean exists(String key) {
-        return Files.exists(baseDir.resolve(key));
+        return Files.exists(resolveKey(key));
     }
 
-    /** 保留原文件后缀（含点）；无后缀返回空串。 */
+    /**
+     * 将 key 解析为 baseDir 内的绝对路径；路径穿越（{@code ../x}）或绝对路径
+     * （{@code /etc/x}、{@code C:/x}，resolve 会整体替换）越出 baseDir 时抛
+     * {@link IllegalArgumentException}，杜绝任意读/删/写逃逸。
+     */
+    private Path resolveKey(String key) {
+        Path root = baseDir.toAbsolutePath().normalize();
+        Path resolved = root.resolve(key).normalize();
+        if (!resolved.startsWith(root)) {
+            throw new IllegalArgumentException("非法存储 key, 越出 baseDir: " + key);
+        }
+        return resolved;
+    }
+
+    /**
+     * 保留原文件后缀，仅保留 [A-Za-z0-9]，其余字符剥离（防 filename 携带路径片段）；
+     * 无后缀、隐藏文件（dot 在首位，如 {@code .hidden}）或剥离后为空均返回空串。
+     */
     private static String extensionOf(String filename) {
-        int dot = filename == null ? -1 : filename.lastIndexOf('.');
-        return dot < 0 ? "" : filename.substring(dot);
+        if (filename == null) {
+            return "";
+        }
+        int dot = filename.lastIndexOf('.');
+        if (dot <= 0) {
+            return "";
+        }
+        StringBuilder ext = new StringBuilder();
+        for (int i = dot + 1; i < filename.length(); i++) {
+            char c = filename.charAt(i);
+            if (c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+                ext.append(c);
+            }
+        }
+        return ext.isEmpty() ? "" : "." + ext;
     }
 }
