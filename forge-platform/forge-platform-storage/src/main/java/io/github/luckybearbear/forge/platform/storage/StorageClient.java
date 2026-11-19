@@ -9,4 +9,10 @@ public interface StorageClient {
     String store(InputStream content, String filename, String contentType);
 
     InputStream read(String key);
+
+    /** 删除指定 key 的对象；key 不存在时静默成功（幂等）。 */
+    void delete(String key);
+
+    /** 判断指定 key 的对象是否存在。 */
+    boolean exists(String key);
 }
