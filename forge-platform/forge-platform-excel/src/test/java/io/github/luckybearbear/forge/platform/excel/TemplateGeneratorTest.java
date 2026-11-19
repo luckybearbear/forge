@@ -25,6 +25,18 @@ class TemplateGeneratorTest {
         }
     }
 
+    @ExchangeSheet(key = "q", name = "Q")
+    static class QuoteRow {
+        @ExchangeColumn(optionsProvider = "it's st") @ExcelProperty("状态") String status;
+    }
+
+    static class QuoteProvider implements ColumnSelectProvider {
+        public String getName() { return "it's st"; }
+        public List<ColumnOption> getOptions() {
+            return List.of(new ColumnOption("在用", "ENABLED"), new ColumnOption("停用", "DISABLED"));
+        }
+    }
+
     @Test
     void generatesHeaderRowAndHiddenSelectSheetWithDataValidation() throws Exception {
         var out = new ByteArrayOutputStream();
@@ -38,6 +50,24 @@ class TemplateGeneratorTest {
             assertThat(wb.isSheetHidden(wb.getSheetIndex(hidden))).isTrue();
             assertThat(hidden.getRow(0).getCell(0).getStringCellValue()).isEqualTo("在用");
             assertThat(main.getDataValidations()).isNotEmpty(); // 公式引用下拉已挂
+        }
+    }
+
+    @Test
+    void escapesSingleQuoteInProviderNameInsideDataValidationFormula() throws Exception {
+        var out = new ByteArrayOutputStream();
+        TemplateGenerator.generate(QuoteRow.class, List.of(new QuoteProvider()), out);
+
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(out.toByteArray()))) {
+            Sheet main = wb.getSheetAt(0);
+            Sheet hidden = wb.getSheet("it's st"); // 隐藏 sheet 用原名建
+            assertThat(hidden).isNotNull();
+            assertThat(wb.isSheetHidden(wb.getSheetIndex(hidden))).isTrue();
+            var validations = main.getDataValidations();
+            assertThat(validations).hasSize(1);
+            // 公式引用处单引号转义为两个，否则 Excel 报"不可读内容"
+            assertThat(validations.get(0).getValidationConstraint().getFormula1())
+                    .isEqualTo("'it''s st'!$A$1:$A$2");
         }
     }
 }

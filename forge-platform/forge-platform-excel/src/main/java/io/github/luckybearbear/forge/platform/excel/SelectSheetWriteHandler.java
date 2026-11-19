@@ -62,7 +62,8 @@ public final class SelectSheetWriteHandler implements SheetWriteHandler {
             }
             String hiddenName = columnIndexToSheetName.getOrDefault(colIdx, "select_" + colIdx);
             String formula = sheetNameToFormula.computeIfAbsent(hiddenName,
-                    name -> "'" + name + "'!$A$1:$A$" + writeHiddenSheet(workbook, name, options));
+                    // 公式引用处单引号需转义为两个（Excel 语法），createSheet 仍用原名
+                    name -> "'" + name.replace("'", "''") + "'!$A$1:$A$" + writeHiddenSheet(workbook, name, options));
             DataValidationConstraint constraint = helper.createFormulaListConstraint(formula);
             sheet.addValidationData(helper.createValidation(constraint,
                     new CellRangeAddressList(firstRow, lastRow, colIdx, colIdx)));
