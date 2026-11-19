@@ -29,6 +29,7 @@
 | 文件存储 | **元数据入库、文件实体走对象存储**；`forge.storage.type` 配置切换（`local` / `minio`），对齐苍穹 attachmentServer.type 思路 | DB 不放大文件；MinIO/S3 兼容为生产姿势，local 为开发/测试零依赖兜底 |
 | Excel 库 | **FastExcel**（`cn.idev.excel`，EasyExcel 社区延续） | 注解列模型 + SAX 流式读 + 流式写；样式/图表丰富操作本引擎不需要（见 §9 裁定），POI 原生样板量 2~3 倍 |
 | 模块落位 | 三层：`forge-platform-excel`（引擎）+ `forge-storage-starter`（存储实现装配）+ `forge-service-exchange`（任务中心）+ `forge-contract-exchange`（跨域事件/错误码） | 对齐分层规则：技术横切进 platform、业务通用进 services、apps 只接入；引擎可脱离任务中心复用 |
+| 调度底座 | **`forge-job-starter`**（装配形态参考 yudao-spring-boot-starter-job）：`@EnableScheduling` 基线 + xxl-job 执行器 **opt-in**（`forge.job.enabled` 默认 false）；导入导出**一次性执行不进调度器**（service-exchange 内部虚拟线程执行器） | 调度（cron）与一次性异步命令分离（yudao 双轨同构：xxl-job/@Scheduled 管 cron，@Async 管一次性）；xxl-job-admin 部署为产品级选项，demo 零新基础设施——enabled 默认值与 yudao（true）反转，因 forge 是库形态底座 |
 | Excel 能力面 | **轻样式、无公式求值、无宏、单表头、v1 单 sheet** | 详见 §9 评估表 |
 
 ## 3. 模块结构与依赖
@@ -37,6 +38,9 @@
 forge-platform-excel        引擎：列模型注解/校验框架/模板生成/错误报告生成/流式读写封装（FastExcel）
 forge-platform-storage      仅扩接口：+delete/+exists（实现不进本模块，保持接口模块零重依赖）
 forge-storage-starter       StorageClient 实现 + 装配：LocalStorageClient（type=local）/ S3StorageClient（type=minio，AWS SDK v2，兼容 MinIO/云 S3）
+forge-job-starter           调度底座装配（参考 yudao-spring-boot-starter-job）：@EnableScheduling 基线 +
+                            xxl-job 执行器 opt-in（forge.job.enabled 默认 false → 零 bean；启用时装配
+                            XxlJobSpringExecutor：admin 地址/accessToken/appName/port/logPath 配置面照搬 yudao）
 forge-contract-exchange     EXCH- 错误码 + ExchangeTaskCompleted 事件（+ 预留查询契约）
 forge-service-exchange      任务中心（自动配置库，照四服务样板）：exchange_task/exchange_file 表、
                             状态机、虚拟线程执行器、/app-api 控制器、权限校验、事件发布
@@ -48,8 +52,8 @@ forge-distributions/forge-demo-app   mold 模块声明导入/导出模型（首�
 - `service-exchange → platform-excel、platform-storage、platform-core、contract-exchange`（不依赖任何 service）
 - `storage-starter → platform-storage`（+ AWS SDK v2，BOM 统一版本）
 - `mold（demo-app 内）→ platform-excel`：实现 SPI 接口是 mold 包自身唯一的编译依赖；service-exchange 由 demo-app 组装层引用（apps/distributions 依赖 services 合法），mold 代码不触 service 内部包
-- BOM 登记：4 个新模块坐标 + `fastexcel`、`awssdk-bom`（SDK 选型实施期可复评 MinIO Java SDK，接口不变）
-- compose（profile infra）新增 `minio`（9000/9001）；S3 实现支持启动 `ensure-bucket`（免 mc 初始化容器）
+- BOM 登记：5 个新模块坐标 + `fastexcel`、`awssdk-bom`、`xxl-job-core`（SDK 选型实施期可复评 MinIO Java SDK，接口不变）
+- compose（profile infra）新增 `minio`（9000/9001）；S3 实现支持启动 `ensure-bucket`（免 mc 初始化容器）；**xxl-job-admin 不进 demo compose**——`forge.job.enabled=false` 时 starter 零装配，需要控制台式调度的产品自行部署 admin 并启用
 
 ## 4. 引擎：列模型与 SPI（forge-platform-excel）
 
@@ -78,6 +82,8 @@ public interface ExportModel<T> {
 
 引擎能力清单：模板生成（表头样式/冻结/列宽/必填标色/`dictRef` 下拉数据验证）、SAX 流式解析（值读取见 §9）、错误报告生成（原行回写 + 错误行标红 + 批注原因）、流式写出。**不含** Web/JPA 依赖（纯库，模块化单体之外亦可复用）。
 
+数据可见性：`fetchPage`/`loadExisting` 由接入方实现（与列表页同源查询 + 租户判别式），导出数据可见性与页面所见天然一致——对应苍穹 `setRunByUserId` 的"以发起人身份执行"语义，无需引擎额外处理。
+
 ## 5. 存储设计
 
 ### 5.1 StorageClient 接口扩展（platform-storage）
@@ -96,7 +102,7 @@ Swift 等其他对象存储为后续 SPI 扩展，本期不做。`ConditionalOnP
 
 ### 5.3 文件元数据（service-exchange 域内表）
 
-`exchange_file`（继承 `AbstractTenantEntity`，租户隔离）：`storage_key/filename/content_type/size`。文件实体在对象存储，元数据行管归属与审计。v1 不上移独立文件中心服务；后续如做附件能力再评估迁移。
+`exchange_file`（继承 `AbstractTenantEntity`，租户隔离）：`storage_key/filename/content_type/size`。文件实体在对象存储，元数据行管归属与审计。v1 不上移独立文件中心服务；后续如做附件能力再评估迁移。文件保留期 `forge.exchange.retention-days`（默认 7 天），过期由清理任务处理（§6.6）。
 
 ## 6. 任务中心（forge-service-exchange）
 
@@ -129,7 +135,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 
 ### 6.4 执行管线与事务/租户/并发
 
-- **执行器**：`Executors.newVirtualThreadPerTaskExecutor()`（JDK 25）+ 全局信号量限并发（`forge.exchange.max-concurrent-tasks`，默认 4）；队列即 PENDING 行，重启后 PENDING/RUNNING 任务由启动恢复器置 FAILED（`error_message=中断`）——v1 不做断点续跑。
+- **执行器**：`Executors.newVirtualThreadPerTaskExecutor()`（JDK 25）+ 全局信号量限并发（`forge.exchange.max-concurrent-tasks`，默认 4）；队列即 PENDING 行，重启后 PENDING/RUNNING 任务由启动恢复器置 FAILED（`error_message=中断`）——v1 不做断点续跑。一次性异步命令不经调度器（§2 调度底座）；执行逻辑收在内部 `TaskExecutor` 接口之后，将来如需调度触发只换实现。
 - **租户上下文**：worker 线程不继承请求上下文（同事件消费铁律）：任务行自带 tenantId → 入口 `TenantContextHolder.setTenantId` → 委托 `REQUIRES_NEW` service 承载业务 → finally clear（照 `MoldRepairRequestedListener` 模式）。
 - **导入事务**：**逐批提交（部分成功）**：批内单事务（saveBatch 原子），批间独立——一行错误只影响自身行，不回滚已提交批。ALL_OR_NOTHING 模式 v2 再加（模型声明位已预留）。
 - **失败兜底**：系统异常（存储不可达等）→ 任务 FAILED + 已提交批不回滚（部分入库如实反映为 processed/success 计数）。
@@ -137,6 +143,12 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 ### 6.5 领域事件
 
 `ExchangeTaskCompleted(tenantId, taskId, type, modelKey, status, successRows, errorRows)`——契约模块承载，事务提交后异步投递（Modulith 事件登记表），供业务模块做导入后缓存刷新等；v1 无消费方（照 `UserCreated` 预留先例）。
+
+### 6.6 防重复提交、清理与完成闭环（借鉴苍穹异步导出方案）
+
+- **防重复提交**：建任务时校验同租户 + 同人 + 同类型 + 同模型存在 PENDING/RUNNING 任务 → 拒绝 EXCH-0409（提示进行中任务 id）；终态后即可再发起。对应苍穹 DLock 防重复语义，实现取数据库判重（单体内已够），不引分布式锁。
+- **过期清理**：`@Scheduled` 周期任务（`forge-job-starter` 的 `@EnableScheduling` 基线；单实例直跑，多实例演进时上 ShedLock——Redis 现成）：软删过期任务与文件元数据行 + `StorageClient.delete` 对象实体；保留期 §5.3。
+- **完成闭环**：v1 下载入口 = 任务列表页（前端轮询，下期组件）；`ExchangeTaskCompleted` 消费位预留给站内通知类扩展——对应苍穹"消息中心 + 下载链接"的闭环语义（页面关闭后用户仍有稳定入口找到产物），实现载体后续按需选型。
 
 ## 7. API 与权限
 
@@ -164,7 +176,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 |---|---|
 | EXCH-0400 | 模型未注册 / 参数无效（如 modelKey 不存在） |
 | EXCH-0404 | 任务或文件不存在（含跨租户不可见） |
-| EXCH-0409 | 状态冲突（取消非 RUNNING/PENDING 任务） |
+| EXCH-0409 | 状态冲突（取消非 PENDING/RUNNING 任务；同人同模型存在进行中任务的重复提交） |
 | EXCH-0415 | 文件类型不支持（非 .xlsx/.xls）或超大小上限 |
 
 ## 8. 首个接入：mold（demo-app）
@@ -185,6 +197,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 | 图表/图片 | 不解析不报错（SAX 值路径天然不触及） |
 | 宏 | **拒绝 .xlsm/.xltm**；白名单 `.xlsx`（`.xls` 接受）；上传按 magic number 校验，不只看扩展名 |
 | 多 sheet | v1 单 sheet；`ExchangeSheetMeta` 预留 sheet 属性不实现 |
+| 单 sheet 行上限 | Excel 硬上限 1,048,576 行 >> `max-rows` 默认 10 万，天然规避；分片导出/ZIP 打包列非目标（v2 再议） |
 
 **安全规格**：POI `ZipSecureFile` 压缩比阈值保持默认（防解压炸弹）；引擎级上限配置 `forge.exchange.max-file-size`（默认 20MB）/ `max-rows`（默认 100000），超限 EXCH-0415。
 
@@ -194,13 +207,14 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 |---|---|
 | platform-excel 单测 | 模板生成（样式/下拉）、流式解析（类型/公式缓存值/合并单元格报错/白名单外的 sheet 结构）、Bean Validation 逐行校验、错误报告生成、流式写出 |
 | storage-starter 单测 | local 实现 CRUD；条件装配（type 切换） |
+| job-starter 单测 | 条件装配（`forge.job.enabled` 开关：false 零 bean / true 装配执行器）；`@EnableScheduling` 生效 |
 | storage-starter 集成 | Testcontainers MinIO 跑 S3 实现（无 Docker 自动 skip，惯例不变） |
 | service-exchange | Modulith 边界测试（照 ModulithBoundaryTest）；Testcontainers PG/Redis 全生命周期集成（storage 用 local，不依赖 MinIO 容器）：建任务→执行→SUCCESS/PARTIAL_SUCCESS/FAILED/CANCELED、租户隔离（跨租户 EXCH-0404）、权限拒绝 403、取消冲突 EXCH-0409、事件登记 |
 | demo 冒烟 | mold 导入全链路 + 错误报告下载；`SPRING_PROFILES_ACTIVE=demo` 可重启幂等 |
 
 ## 11. 非目标（明确排除）
 
-公式求值；宏/图表/图片；多 sheet 与主子单导入；ALL_OR_NOTHING 导入；导出公式与自定义样式主题；跨租户/平台视角批量导入；Swift 存储；预签名 URL 直连下载；断点续跑；前端组件（下期独立 spec）。
+公式求值；宏/图表/图片；多 sheet 与主子单导入；分片导出与 ZIP 打包下载；ALL_OR_NOTHING 导入；导出公式与自定义样式主题；跨租户/平台视角批量导入；Swift 存储；预签名 URL 直连下载；断点续跑；站内消息通知（事件消费位预留）；xxl-job-admin 部署与控制台式调度（产品级选项，非本特性范围）；前端组件（下期独立 spec）。
 
 ## 12. 风险与开放问题
 
@@ -211,3 +225,4 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 | 进度无真实百分比（导入） | §6.3 已裁定：行数语义，不虚构；如需百分比 v2 两遍扫描再议 |
 | compose/CI 影响 | minio 仅 profile infra 可选；CI 集成测试沿用"无 Docker 自动 skip"，不新增硬依赖；service-exchange 集成用 local 存储免 MinIO |
 | auth_permission 跨域种子 | 字典归 authorization 管的现状延续，本特性新增行不动旧脚本（Flyway 一次性变更规则） |
+| 调度演进 | v1 一次性执行收在内部 `TaskExecutor` 接口（外部契约不依赖执行方式）；产品出现控制台式调度计划需求时，`forge.job.enabled=true` + `@XxlJob` handler 桥接即可，无需改 service-exchange 对外 API（yudao 双轨同构已验证） |
