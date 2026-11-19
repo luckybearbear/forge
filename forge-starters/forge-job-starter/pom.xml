@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.luckybearbear</groupId>
+    <artifactId>forge-starters</artifactId>
+    <version>${revision}</version>
+  </parent>
+  <artifactId>forge-job-starter</artifactId>
+  <name>Forge :: Starter :: Job</name>
+  <description>调度底座（装配形态参考 yudao-spring-boot-starter-job）：@EnableScheduling 基线 + xxl-job 执行器 opt-in（forge.job.enabled 默认 false）。</description>
+  <dependencies>
+    <!-- xxl-job opt-in：仅 @ConditionalOnClass 探测与启用时装配所需 -->
+    <dependency><groupId>com.xuxueli</groupId><artifactId>xxl-job-core</artifactId><optional>true</optional></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>
+    <!-- tests -->
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.xuxueli</groupId><artifactId>xxl-job-core</artifactId><scope>test</scope></dependency>
+  </dependencies>
+</project>

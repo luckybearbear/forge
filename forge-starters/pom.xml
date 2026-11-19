@@ -17,5 +17,7 @@
     <module>forge-security-starter</module>
     <module>forge-cache-starter</module>
     <module>forge-audit-starter</module>
+    <module>forge-storage-starter</module>
+    <module>forge-job-starter</module>
   </modules>
 </project>

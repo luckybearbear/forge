@@ -21,6 +21,7 @@
     <module>forge-platform-observability</module>
     <module>forge-platform-audit</module>
     <module>forge-platform-storage</module>
+    <module>forge-platform-excel</module>
     <module>forge-platform-test</module>
   </modules>
 </project>

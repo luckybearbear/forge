@@ -17,5 +17,6 @@
     <module>forge-contract-identity</module>
     <module>forge-contract-organization</module>
     <module>forge-contract-authorization</module>
+    <module>forge-contract-exchange</module>
   </modules>
 </project>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.luckybearbear</groupId>
+    <artifactId>forge-platform</artifactId>
+    <version>${revision}</version>
+  </parent>
+  <artifactId>forge-platform-excel</artifactId>
+  <name>Forge :: Platform :: Excel</name>
+  <description>Excel 引入引出引擎：列模型注解 + 流式解析/写出 + 模板/错误报告生成（纯库，无 Web/JPA）。</description>
+  <dependencies>
+    <dependency><groupId>org.apache.fesod</groupId><artifactId>fesod-sheet</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-core</artifactId></dependency>
+    <dependency><groupId>jakarta.validation</groupId><artifactId>jakarta.validation-api</artifactId></dependency>
+    <!-- tests -->
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.hibernate.validator</groupId><artifactId>hibernate-validator</artifactId><scope>test</scope></dependency>
+  </dependencies>
+</project>

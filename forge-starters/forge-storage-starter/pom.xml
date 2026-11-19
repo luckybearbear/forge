@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.luckybearbear</groupId>
+    <artifactId>forge-starters</artifactId>
+    <version>${revision}</version>
+  </parent>
+  <artifactId>forge-storage-starter</artifactId>
+  <name>Forge :: Starter :: Storage</name>
+  <description>StorageClient 实现 + 装配：local（默认）/ minio（S3 兼容）按 forge.storage.type 切换。</description>
+  <dependencies>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-storage</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>
+    <!-- S3 兼容客户端（MinIO/云 S3/OSS S3 端点） -->
+    <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId></dependency>
+    <!-- tests -->
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.testcontainers</groupId><artifactId>testcontainers-junit-jupiter</artifactId><scope>test</scope></dependency>
+  </dependencies>
+</project>

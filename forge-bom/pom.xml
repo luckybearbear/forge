@@ -20,6 +20,9 @@
     <springdoc.version>3.2.0</springdoc.version>
     <flatten-maven-plugin.version>1.7.1</flatten-maven-plugin.version>
     <transmittable-thread-local.version>2.14.5</transmittable-thread-local.version>
+    <fesod.version>2.1.0-incubating</fesod.version>
+    <xxl-job.version>2.4.0</xxl-job.version>
+    <awssdk.version>2.31.35</awssdk.version>
   </properties>
 
   <dependencyManagement>
@@ -48,6 +51,23 @@
         <artifactId>transmittable-thread-local</artifactId>
         <version>${transmittable-thread-local.version}</version>
       </dependency>
+      <dependency>
+        <groupId>org.apache.fesod</groupId>
+        <artifactId>fesod-sheet</artifactId>
+        <version>${fesod.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.xuxueli</groupId>
+        <artifactId>xxl-job-core</artifactId>
+        <version>${xxl-job.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${awssdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
 
       <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-core</artifactId><version>${revision}</version></dependency>
       <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-web</artifactId><version>${revision}</version></dependency>
@@ -73,6 +93,11 @@
       <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-service-identity</artifactId><version>${revision}</version></dependency>
       <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-service-organization</artifactId><version>${revision}</version></dependency>
       <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-service-authorization</artifactId><version>${revision}</version></dependency>
+      <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-excel</artifactId><version>${revision}</version></dependency>
+      <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-contract-exchange</artifactId><version>${revision}</version></dependency>
+      <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-service-exchange</artifactId><version>${revision}</version></dependency>
+      <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-storage-starter</artifactId><version>${revision}</version></dependency>
+      <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-job-starter</artifactId><version>${revision}</version></dependency>
     </dependencies>
   </dependencyManagement>
 

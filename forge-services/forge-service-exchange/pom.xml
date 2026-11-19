@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.luckybearbear</groupId>
+    <artifactId>forge-services</artifactId>
+    <version>${revision}</version>
+  </parent>
+  <artifactId>forge-service-exchange</artifactId>
+  <name>Forge :: Service :: Exchange</name>
+  <description>引入引出任务中心：异步任务表/状态机/虚拟线程执行器/文件管理/权限（自动配置库形态）。</description>
+  <dependencies>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-data-starter</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-spring-boot-starter</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-contract-exchange</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-excel</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-storage-starter</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-job-starter</artifactId></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-core</artifactId></dependency>
+    <!-- @PreAuthorize 注解编译所需（运行期由消费应用装配 security-starter 激活） -->
+    <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-core</artifactId></dependency>
+    <!-- 引擎校验器实现（Validator bean 装配用） -->
+    <dependency><groupId>org.hibernate.validator</groupId><artifactId>hibernate-validator</artifactId></dependency>
+    <!-- Modulith 事件发布（@ApplicationModuleListener 事件 API 在 events-api） -->
+    <dependency><groupId>org.springframework.modulith</groupId><artifactId>spring-modulith-events-api</artifactId></dependency>
+    <!-- tests -->
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-security</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.awaitility</groupId><artifactId>awaitility</artifactId><scope>test</scope></dependency>
+  </dependencies>
+</project>
