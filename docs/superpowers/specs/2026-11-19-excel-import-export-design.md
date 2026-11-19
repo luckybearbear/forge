@@ -27,7 +27,7 @@
 | 执行模式 | **异步任务中心**（任务表/状态机/进度/轮询），不走同步 | 面向十万行级；代价：任务表+执行器+进度更新 |
 | 导入语义 | **模型声明式**：模型声明业务键与写入模式（UPSERT / INSERT_ONLY） | 基础资料（upsert）与单据（仅新增）语义由接入方定，引擎提供两套回调 |
 | 文件存储 | **元数据入库、文件实体走对象存储**；`forge.storage.type` 配置切换（`local` / `minio`），对齐苍穹 attachmentServer.type 思路 | DB 不放大文件；MinIO/S3 兼容为生产姿势，local 为开发/测试零依赖兜底 |
-| Excel 库 | **FastExcel**（`cn.idev.excel`，EasyExcel 社区延续） | 注解列模型 + SAX 流式读 + 流式写；样式/图表丰富操作本引擎不需要（见 §9 裁定），POI 原生样板量 2~3 倍 |
+| Excel 库 | **Apache Fesod**（`org.apache.fesod:fesod-sheet`；血统 EasyExcel→FastExcel→捐 Apache 更名，yudao excel starter 已实战采用） | 注解列模型 + SAX 流式读 + 流式写 + 转换器/SheetWriteHandler 扩展点齐全（下拉/字典双向转换全靠这两个扩展点，见 §4）；POI 原生样板量 2~3 倍 |
 | 模块落位 | 三层：`forge-platform-excel`（引擎）+ `forge-storage-starter`（存储实现装配）+ `forge-service-exchange`（任务中心）+ `forge-contract-exchange`（跨域事件/错误码） | 对齐分层规则：技术横切进 platform、业务通用进 services、apps 只接入；引擎可脱离任务中心复用 |
 | 调度底座 | **`forge-job-starter`**（装配形态参考 yudao-spring-boot-starter-job）：`@EnableScheduling` 基线 + xxl-job 执行器 **opt-in**（`forge.job.enabled` 默认 false）；导入导出**一次性执行不进调度器**（service-exchange 内部虚拟线程执行器） | 调度（cron）与一次性异步命令分离（yudao 双轨同构：xxl-job/@Scheduled 管 cron，@Async 管一次性）；xxl-job-admin 部署为产品级选项，demo 零新基础设施——enabled 默认值与 yudao（true）反转，因 forge 是库形态底座 |
 | Excel 能力面 | **轻样式、无公式求值、无宏、单表头、v1 单 sheet** | 详见 §9 评估表 |
@@ -52,7 +52,7 @@ forge-distributions/forge-demo-app   mold 模块声明导入/导出模型（首�
 - `service-exchange → platform-excel、platform-storage、platform-core、contract-exchange`（不依赖任何 service）
 - `storage-starter → platform-storage`（+ AWS SDK v2，BOM 统一版本）
 - `mold（demo-app 内）→ platform-excel`：实现 SPI 接口是 mold 包自身唯一的编译依赖；service-exchange 由 demo-app 组装层引用（apps/distributions 依赖 services 合法），mold 代码不触 service 内部包
-- BOM 登记：5 个新模块坐标 + `fastexcel`、`awssdk-bom`、`xxl-job-core`（SDK 选型实施期可复评 MinIO Java SDK，接口不变）
+- BOM 登记：5 个新模块坐标 + `fesod-sheet`（org.apache.fesod）、`awssdk-bom`、`xxl-job-core`（SDK 选型实施期可复评 MinIO Java SDK，接口不变）
 - compose（profile infra）新增 `minio`（9000/9001）；S3 实现支持启动 `ensure-bucket`（免 mc 初始化容器）；**xxl-job-admin 不进 demo compose**——`forge.job.enabled=false` 时 starter 零装配，需要控制台式调度的产品自行部署 admin 并启用
 
 ## 4. 引擎：列模型与 SPI（forge-platform-excel）
@@ -62,7 +62,7 @@ forge-distributions/forge-demo-app   mold 模块声明导入/导出模型（首�
 ```java
 @ExchangeSheet(key = "mold", name = "模具", authority = "mold:import",
                writeMode = UPSERT, businessKey = "moldNumber")  // 声明在模型注册类上
-@ExchangeColumn  // 可选：dictRef（模板下拉字典源）、maxLength 超出 Bean Validation 时的模板生成提示
+@ExchangeColumn  // 可选：dictType / optionsProvider（下拉源二选一，见下）、模板生成提示（长度等）
 ```
 
 SPI（业务模块实现，service-exchange 运行时按 key 发现 bean）：
@@ -80,7 +80,15 @@ public interface ExportModel<T> {
 }
 ```
 
-引擎能力清单：模板生成（表头样式/冻结/列宽/必填标色/`dictRef` 下拉数据验证）、SAX 流式解析（值读取见 §9）、错误报告生成（原行回写 + 错误行标红 + 批注原因）、流式写出。**不含** Web/JPA 依赖（纯库，模块化单体之外亦可复用）。
+引擎能力清单：模板生成（表头样式/冻结/列宽自适应/必填标色/下拉数据验证）、SAX 流式解析（值读取见 §9）、错误报告生成（原行回写 + 错误行标红 + 批注原因）、流式写出。**不含** Web/JPA 依赖（纯库，模块化单体之外亦可复用）。
+
+**下拉与字典列（吸收 yudao excel starter 模式）**：
+
+- 列注解**二选一**声明下拉源：`dictType`（预留，字典服务落地后接通）或 `optionsProvider`（命名 SPI：`ColumnSelectProvider` bean，`getName()/getOptions()`）——引擎只认 SPI，**不编译依赖任何字典服务**（yudao `ExcelColumnSelectFunction` 同款解耦）；
+- 下拉落表用**隐藏 sheet + 公式引用**（yudao `SelectSheetWriteHandler` 同款），绕开数据验证显式列表的 255 字符限制；作用行数上限可配（默认 2000 行）；
+- 字典列**双向转换**（转换器扩展点）：导出"值→标签"、导入"标签→值"；解析失败按**行错误**处理——修正 yudao `DictConvert` 静默返回 null 的缺陷；
+- 字典成员校验走 Bean Validation 自定义约束（`@InDictionary` 风格，参照 yudao `@InDict`）——与必填/长度同一遍 Validator，**校验单通道**；
+- 实现注意项：Long→String 精度转换器注册需 `supportExcelTypeKey()` 返回 null 方生效（fesod issue #648 实证坑，yudao 已踩）——与 forge web 层 Long→String 全局约定同一哲学。
 
 数据可见性：`fetchPage`/`loadExisting` 由接入方实现（与列表页同源查询 + 租户判别式），导出数据可见性与页面所见天然一致——对应苍穹 `setRunByUserId` 的"以发起人身份执行"语义，无需引擎额外处理。
 
@@ -206,6 +214,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 | 层 | 覆盖 |
 |---|---|
 | platform-excel 单测 | 模板生成（样式/下拉）、流式解析（类型/公式缓存值/合并单元格报错/白名单外的 sheet 结构）、Bean Validation 逐行校验、错误报告生成、流式写出 |
+| platform-excel 转换/下拉 | 字典列值↔标签双向转换（含解析失败→行错误，对照 yudao 静默 null 缺陷）；隐藏 sheet 下拉生成与行数上限；`ColumnSelectProvider` SPI 发现 |
 | storage-starter 单测 | local 实现 CRUD；条件装配（type 切换） |
 | job-starter 单测 | 条件装配（`forge.job.enabled` 开关：false 零 bean / true 装配执行器）；`@EnableScheduling` 生效 |
 | storage-starter 集成 | Testcontainers MinIO 跑 S3 实现（无 Docker 自动 skip，惯例不变） |
@@ -220,7 +229,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 
 | 项 | 处置 |
 |---|---|
-| FastExcel 社区延续风险（EasyExcel 停更后接棒） | 引擎层已隔离 FastExcel 类型（SPI/注解不含其公开类型），必要时可换 POI 原生实现，接入方零改动 |
+| Excel 库演进 | EasyExcel→FastExcel→Apache Fesod 一脉相承（更名不换 API 血统，yudao 已实战验证 fesod-sheet）；引擎层已隔离其公开类型（SPI/注解自持），必要时可换 POI 原生实现，接入方零改动 |
 | AWS SDK v2 vs MinIO Java SDK | 实施期复评（依赖体积/传递冲突）；接口不变，仅 starter 内部实现差异 |
 | 进度无真实百分比（导入） | §6.3 已裁定：行数语义，不虚构；如需百分比 v2 两遍扫描再议 |
 | compose/CI 影响 | minio 仅 profile infra 可选；CI 集成测试沿用"无 Docker 自动 skip"，不新增硬依赖；service-exchange 集成用 local 存储免 MinIO |
