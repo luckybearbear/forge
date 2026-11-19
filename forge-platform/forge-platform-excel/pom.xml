@@ -18,5 +18,7 @@
     <!-- tests -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.hibernate.validator</groupId><artifactId>hibernate-validator</artifactId><scope>test</scope></dependency>
+    <!-- hibernate-validator 默认消息插值需 EL 实现（jakarta.el.ELManager），版本随 Boot BOM -->
+    <dependency><groupId>org.apache.tomcat.embed</groupId><artifactId>tomcat-embed-el</artifactId><scope>test</scope></dependency>
   </dependencies>
 </project>
