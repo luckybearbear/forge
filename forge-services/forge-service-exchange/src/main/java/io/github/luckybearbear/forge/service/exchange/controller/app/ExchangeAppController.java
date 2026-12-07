@@ -210,8 +210,18 @@ public class ExchangeAppController {
         }
     }
 
-    /** magic number 白名单：{@code 50 4B}（xlsx/zip）或 {@code D0 CF 11 E0}（xls OLE2）。 */
+    /**
+     * 上传双守卫（spec §9 宏拒绝裁定）：① 扩展名白名单 {@code .xlsx/.xls}（大小写不敏感）——
+     * 宏容器（.xlsm/.xltm）同为 zip 魔数，仅凭 magic number 放行即绕过宏拒绝；② magic number
+     * {@code 50 4B}（zip）或 {@code D0 CF 11 E0}（xls OLE2）——不只看扩展名。任一不满足
+     * EXCH-0415（HTTP 415）。
+     */
     private static void requireExcelMagic(byte[] content, String filename) {
+        String lower = filename.toLowerCase();
+        if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")) {
+            throw BusinessException.of(ExchangeErrorCodes.EXCH_FILE_REJECTED, filename)
+                    .withHttpStatus(415);
+        }
         boolean zip = content.length >= 2
                 && (content[0] & 0xFF) == 0x50 && (content[1] & 0xFF) == 0x4B;
         boolean ole2 = content.length >= 4

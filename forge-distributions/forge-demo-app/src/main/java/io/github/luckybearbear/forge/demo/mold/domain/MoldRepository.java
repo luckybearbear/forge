@@ -18,8 +18,10 @@ public interface MoldRepository extends JpaRepository<MoldJpaEntity, String> {
 
     /**
      * 按 moldNumber 稳定定序分页（导出 offset 分页的确定性保证——PG 无 ORDER BY 的分页顺序未定义）；
+     * 次级键 {@code id asc} 消除 NULL 键行（register API 产生、回填不覆盖）的并列不定序
+     * （并列 NULL 行超一页时 offset 分页可能丢/重行，终审裁量②）。
      * 计数由 Spring Data 从 JPQL 派生。
      */
-    @Query("select m from MoldJpaEntity m order by m.moldNumber asc")
+    @Query("select m from MoldJpaEntity m order by m.moldNumber asc, m.id asc")
     Page<MoldJpaEntity> pageBy(Pageable pageable);
 }

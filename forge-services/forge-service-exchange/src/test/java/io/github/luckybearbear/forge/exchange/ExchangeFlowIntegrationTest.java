@@ -379,6 +379,31 @@ class ExchangeFlowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("EXCH-0400"));
     }
 
+    @Test
+    void importRejectsMacroContainerAndAcceptsCaseInsensitiveSuffix() throws Exception {
+        String tenant = "t-it-macro";
+        String user = "u-it-macro";
+        Set<String> authorities = Set.of("exchange:task:view", "exchange:import", "it:import");
+
+        // .xlsm 宏容器：zip 魔数合法但扩展名不在白名单——宏拒绝（spec §9，终审 F1）
+        asUser(tenant, user, authorities,
+                multipart("/app-api/exchange/imports")
+                        .file(new MockMultipartFile("file", "macro.xlsm", XLSX_MIME,
+                                xlsx(new String[] {"M01", "在用"})))
+                        .param("modelKey", "it"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("EXCH-0415"));
+
+        // 扩展名白名单大小写不敏感：.XLSX 合法放行至模型解析（未注册 → EXCH-0400）
+        asUser(tenant, user, authorities,
+                multipart("/app-api/exchange/imports")
+                        .file(new MockMultipartFile("file", "UPPER.XLSX", XLSX_MIME,
+                                xlsx(new String[] {"M01", "在用"})))
+                        .param("modelKey", "no-such-model"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("EXCH-0400"));
+    }
+
     // ---------------------------------------------------------------- 3. models/template 端点
 
     @Test

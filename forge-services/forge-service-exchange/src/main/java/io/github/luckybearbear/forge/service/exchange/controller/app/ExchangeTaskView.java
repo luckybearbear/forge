@@ -14,6 +14,7 @@ public record ExchangeTaskView(
         long processedRows,
         long successRows,
         long errorRows,
+        String sourceFileId,
         String errorReportFileId,
         String resultFileId,
         String errorMessage) {
@@ -27,6 +28,7 @@ public record ExchangeTaskView(
                 task.getProcessedRows(),
                 task.getSuccessRows(),
                 task.getErrorRows(),
+                task.getSourceFileId(),
                 task.getErrorReportFileId(),
                 task.getResultFileId(),
                 task.getErrorMessage());
