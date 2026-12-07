@@ -13,7 +13,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
 import java.util.List;
-import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -117,7 +116,7 @@ public class ExchangeExportRunner {
         ExchangeFileEntity result = fileService.store(new ByteArrayInputStream(out.toByteArray()),
                 "导出_" + task.getModelKey() + "_" + task.getId() + ".xlsx",
                 ExchangeImportRunner.XLSX_CONTENT_TYPE);
-        attach(task.getId(), ExchangeTaskEntity::setResultFileId, result.getId());
+        attachResult(task.getId(), result.getId());
         finishAndPublish(task, ExchangeTaskStatus.SUCCESS, counters, null);
     }
 
@@ -151,15 +150,13 @@ public class ExchangeExportRunner {
         });
     }
 
-    /** 产物文件 id 关联回任务行（新事务重读-改-存；时序在 finish 前，状态守卫仍 RUNNING）。 */
-    private void attach(String taskId, BiConsumer<ExchangeTaskEntity, String> setter, String fileId) {
-        if (fileId == null) {
-            return;
-        }
-        transactions.executeWithoutResult(txStatus -> tasks.findById(taskId).ifPresent(fresh -> {
-            setter.accept(fresh, fileId);
-            tasks.save(fresh);
-        }));
+    /**
+     * 产物文件 id 关联回任务行（T17：带 {@code status='RUNNING'} 守卫的定向 @Modifying 更新，
+     * 取消竞态修法详见 {@code ExchangeImportRunner#attachErrorReport} 的同款说明）——守卫返回
+     * 0（已取消/终态）即放弃关联，已 store 的产物留待保留期清理兜底（孤儿文件）。
+     */
+    private void attachResult(String taskId, String fileId) {
+        transactions.executeWithoutResult(txStatus -> tasks.attachResult(taskId, fileId));
     }
 
     /** 取消探针：行不可见（软删/跨租户异常）同样视为停止信号。 */

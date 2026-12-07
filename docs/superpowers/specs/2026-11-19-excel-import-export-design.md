@@ -177,7 +177,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 ### 7.2 权限
 
 - 平台级权限点：`exchange:import` / `exchange:export` / `exchange:task:view`（BUTTON/API 型），种子经新增迁移 `V202611191100__seed_exchange_permissions.sql` 入 auth_permission 集中字典（authorization 域管字典的现状不变，本特性只新增行）。
-- **模型级权限**：模型 `authority` 声明接入域自己的码（mold → `mold:import`/`mold:export`，由 mold 域 demo 迁移自种）；**模板下载、建任务、取消、文件下载**时服务层校验 `当前 authorities ⊇ {平台级码, 模型级码}`（token 快照语义，与全工程口径一致）。
+- **模型级权限**：模型 `authority` 声明接入域自己的码（mold → `mold:import`/`mold:export`，由 mold 域 demo 迁移自种）。校验口径（T17 实现对齐）：**建任务**（导入/导出）在服务层做"功能级+模型级"双查（`exchange:import|export` + `meta.authority`，任一缺失 403）；**模板下载/取消/文件下载**在控制器补模型级单查（平台级即类级 `exchange:task:view` 门禁先行）——模型已下线（对应侧未注册）时取消/下载返回 EXCH-0400（诚实失败优于静默放行）；**任务分页/详情**仅类级 view 门禁（无模型级查——列表页语义）。token 快照语义与全工程口径一致。
 
 ### 7.3 错误码（新前缀 `EXCH-`，登记进 docs/standards/error-codes.md，定义于 forge-contract-exchange）
 

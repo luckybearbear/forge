@@ -154,10 +154,8 @@ class ExchangeExportRunnerTest {
         ArgumentCaptor<InputStream> result = ArgumentCaptor.forClass(InputStream.class);
         verify(fileService).store(result.capture(), eq("导出_m_" + TASK_ID + ".xlsx"), eq(XLSX_MIME));
         assertThat(result.getValue().readNBytes(2)).containsExactly(0x50, 0x4B);
-        // 产物文件已关联任务行
-        verify(repo).save(org.mockito.ArgumentMatchers.argThat(
-                t -> t instanceof ExchangeTaskEntity
-                        && "result-1".equals(((ExchangeTaskEntity) t).getResultFileId())));
+        // 产物文件已关联任务行（T17 修法：定向 @Modifying attachResult，RUNNING 守卫取代全实体 save）
+        verify(repo).attachResult(TASK_ID, "result-1");
         // 终态 + 事件
         verify(repo).finish(eq(TASK_ID), eq(ExchangeTaskStatus.SUCCESS),
                 eq(3L), eq(3L), eq(0L), isNull(), any(Instant.class));

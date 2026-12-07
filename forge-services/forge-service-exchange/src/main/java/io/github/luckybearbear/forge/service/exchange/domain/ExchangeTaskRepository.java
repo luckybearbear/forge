@@ -76,6 +76,32 @@ public interface ExchangeTaskRepository extends JpaRepository<ExchangeTaskEntity
             @Param("now") Instant now);
 
     /**
+     * 错误报告文件 id 关联回任务行（定向更新，不加载实体、不触碰其余列）：WHERE 守卫
+     * {@code status='RUNNING'}——T14 识别的取消竞态修法（requestCancel bulk 不增 version，
+     * attach 全实体 save 可在取消后以旧快照回写把 CANCELED 行复活为 RUNNING→SUCCESS）。
+     * 守卫返回 0（已取消/终态）即放弃关联，已 store 的报告留待保留期清理兜底（孤儿文件）。
+     */
+    @Modifying
+    @Query("""
+            update ExchangeTaskEntity t
+               set t.errorReportFileId = :fileId
+             where t.id = :id and t.status = 'RUNNING'
+            """)
+    int attachErrorReport(@Param("id") String id, @Param("fileId") String fileId);
+
+    /**
+     * 导出产物文件 id 关联回任务行：守卫与放弃语义同 {@link #attachErrorReport}
+     * （状态守卫的定向更新，取消竞态窗口内不复活终态）。
+     */
+    @Modifying
+    @Query("""
+            update ExchangeTaskEntity t
+               set t.resultFileId = :fileId
+             where t.id = :id and t.status = 'RUNNING'
+            """)
+    int attachResult(@Param("id") String id, @Param("fileId") String fileId);
+
+    /**
      * 取消迁移（PENDING/RUNNING→CANCELED，写入 finished_at）：RUNNING 中取消由执行器在下一
      * chunk 前读状态退出（T14）；返回 0 = 不存在/已终态，由服务层区分 404/409。
      */

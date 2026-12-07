@@ -5,7 +5,8 @@
 + Modulith 边界强制 + 连库多租户（JPA 判别式隔离、审计、乐观锁、软删除、Flyway）
 + **认证全链路（Task 8：四服务 tenant/identity/organization/authorization + security/cache/audit
 三 starter 首次同台组装）**——登录 token 驱动的租户上下文、方法级权限（@PreAuthorize）、
-权限快照缓存、访问/错误审计日志。
+权限快照缓存、访问/错误审计日志 + **引入引出（Task 16/17：Excel 导入导出任务中心首接入
+mold 域）**——模板/上传/异步任务/错误报告/产物下载全链路。
 
 ## 连库运行（PostgreSQL + Redis）
 
@@ -64,6 +65,83 @@ authorization 的权限快照缓存），连接走 Boot 缺省 `localhost:6379`�
 > **OSIV 关闭**（application.yaml `spring.jpa.open-in-view=false`）：OSIV 请求级会话在租户上下文
 > 填充前开启（判别式解析为平台租户 "0"，租户表恒查空），Boot 4 + Hibernate 7.4 实证 identity
 > 登录链的 REQUIRES_NEW 不足以恢复判别式 → 恒 IDENT-0401；demo 实体无跨层懒加载，关闭无副作用。
+
+## 引入引出体验（Task 16/17：Excel 导入导出全链路）
+
+模具域首接入引入引出（`MoldImportModel`/`MoldExportModel`，key=`mold`）：模板下载 → 上传导入
+（异步任务 + 行校验 + 错误报告）→ 轮询终态 → 下载产物，全链路走 `/app-api/exchange/**`。
+权限：功能级 `exchange:import`/`exchange:export` + 模型级 `mold:import`/`mold:export`
+（ADMIN 字典全量含之，种子账号 mfg-admin/mold-admin 均可用；VIEWER 无）。
+未带 token → 401 FORGE-0401；带 token 缺权限 → 403 FORGE-0403。
+
+以下 `$TOKEN` 取自认证体验流的登录（`data.token`），demo 起在 8080：
+
+1. **下载导入模板**（即时生成：样式 + 状态列下拉"在用/维修中/退役"；文件以 `50 4B` 魔数开头）：
+
+   ```bash
+   curl -s -o mold-template.xlsx -H "Authorization: Bearer $TOKEN" \
+     http://localhost:8080/app-api/exchange/models/mold/template
+   ```
+
+2. **构造导入文件**：按模板列头（模具编码/名称/规格/状态）填行——名称留空或状态填非下拉值的
+   行进错误报告（模板校验：@NotBlank/@Size），合法行走 UPSERT 入库（按模具编码合并）。
+   示例两行：`M-001,冒烟模具,两腔,在用`（成功）+ `M-002,,一腔,在用`（名称空白 → 错误行）。
+
+3. **上传导入**（multipart；非 xlsx/xls 魔数 415 EXCH-0415，模型未注册 400 EXCH-0400）：
+
+   ```bash
+   curl -s -H "Authorization: Bearer $TOKEN" \
+     -F "file=@molds.xlsx;type=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" \
+     -F "modelKey=mold" \
+     http://localhost:8080/app-api/exchange/imports
+   ```
+
+   → `data.id` 即任务 id（初始 `data.status=PENDING`，异步执行）。
+
+4. **轮询任务至终态**（PENDING/RUNNING → SUCCESS / PARTIAL_SUCCESS / FAILED / CANCELED）：
+
+   ```bash
+   curl -s -H "Authorization: Bearer $TOKEN" \
+     http://localhost:8080/app-api/exchange/tasks/{taskId}
+   ```
+
+   示例文件 → `PARTIAL_SUCCESS`（成功 1 / 错误 1），`data.errorReportFileId` 非空。
+   导出对照：`POST /app-api/exchange/exports` 体 `{"modelKey":"mold"}` → 终态 SUCCESS 后
+   `data.resultFileId` 经同一下载端点取产物。注：经 `POST /app-api/molds` 注册的模具
+   `mold_number` 为空（回填策略），导出包含这些行但编码列为空。
+
+5. **下载错误报告/产物**（fileId 须归属该任务，否则 404 EXCH-0404）：
+
+   ```bash
+   curl -s -O -J -H "Authorization: Bearer $TOKEN" \
+     http://localhost:8080/app-api/exchange/tasks/{taskId}/files/{fileId}
+   ```
+
+   错误报告 xlsx 含错误行明细与原因列；其他端点：`GET /app-api/exchange/models`（可用模型
+   列表）、`GET /app-api/exchange/tasks?type=&status=&page=&size=`（分页）、
+   `PUT /app-api/exchange/tasks/{id}/cancel`（协作式取消）。
+
+**存储后端**：demo 默认 `forge.storage.type=local`（本地文件系统，根目录
+`forge.storage.local.base-dir`，默认 `${java.io.tmpdir}/forge-storage`），不依赖任何 S3 容器。
+切 S3 兼容对象存储（compose 的 rustfs 服务，或 MinIO / 云 OSS / COS 等 S3 兼容端点）：
+
+```yaml
+forge:
+  storage:
+    type: s3
+    s3:
+      endpoint: http://localhost:9000
+      access-key: forge
+      secret-key: forge123456
+      bucket: forge-exchange
+```
+
+（path-style 默认 `true` 适配 RustFS/MinIO，无须写；阿里 OSS/腾讯 COS 等云端点设
+`forge.storage.s3.path-style=false`；启动时 bucket 不存在自动创建，已持有视为幂等成功。
+compose rustfs 凭据即上面的 forge/forge123456。）
+
+全链路冒烟（Testcontainers 真实 PG/Redis + HTTP）见 `DemoExchangeFlowIntegrationTest`；
+服务级 8 端点全覆盖见 forge-service-exchange 的 `ExchangeFlowIntegrationTest`。
 
 ## 多租户与事件恢复（Task 11）
 

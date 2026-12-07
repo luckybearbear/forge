@@ -25,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -173,7 +172,17 @@ public class ExchangeImportRunner {
         ErrorReportWriter.write(rowType, errorRows, out);
         ExchangeFileEntity report = fileService.store(new ByteArrayInputStream(out.toByteArray()),
                 "错误报告_" + task.getModelKey() + "_" + task.getId() + ".xlsx", XLSX_CONTENT_TYPE);
-        attach(task.getId(), ExchangeTaskEntity::setErrorReportFileId, report.getId());
+        attachErrorReport(task.getId(), report.getId());
+    }
+
+    /**
+     * 文件 id 关联回任务行（T17：带 {@code status='RUNNING'} 守卫的定向 @Modifying 更新）——
+     * 取代旧版"新事务重读-改-存全实体"：requestCancel bulk 不增 version，全实体 save 可在取消
+     * 后以旧快照回写把 CANCELED 行复活为 RUNNING→SUCCESS（T14 识别的毫秒级竞态）。守卫返回
+     * 0（已取消/终态）即放弃关联，已 store 的报告留待保留期清理兜底（孤儿文件）。
+     */
+    private void attachErrorReport(String taskId, String fileId) {
+        transactions.executeWithoutResult(txStatus -> tasks.attachErrorReport(taskId, fileId));
     }
 
     // ---------------------------------------------------------------- 状态机短事务单元
@@ -207,22 +216,6 @@ public class ExchangeImportRunner {
                 log.info("导入任务终态迁移 0 行（已被取消/已终态），跳过完成事件: {}", task.getId());
             }
         });
-    }
-
-    /**
-     * 文件 id 关联回任务行：finish 的 @Modifying 签名不携带文件列（T13 既定），此处以新事务
-     * 重新加载行（bulk 更新不触碰 version，重读-改-存无乐观锁冲突）后落 error_report/result 列，
-     * 时序在 finish 之前（状态守卫仍 RUNNING；中途崩溃则任务留 RUNNING 由启动恢复置 FAILED，
-     * 已关联文件随保留期清理）。
-     */
-    private void attach(String taskId, BiConsumer<ExchangeTaskEntity, String> setter, String fileId) {
-        if (fileId == null) {
-            return;
-        }
-        transactions.executeWithoutResult(txStatus -> tasks.findById(taskId).ifPresent(fresh -> {
-            setter.accept(fresh, fileId);
-            tasks.save(fresh);
-        }));
     }
 
     /** 取消探针：行不可见（软删/跨租户异常）同样视为停止信号。 */

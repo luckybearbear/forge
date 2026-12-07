@@ -61,12 +61,12 @@ cd forge-web && pnpm install && pnpm dev   # admin 管理台 http://localhost:51
 | 目录 | 职责 | 状态 |
 |---|---|---|
 | forge-bom | 依赖版本唯一入口 | ✅ |
-| forge-platform/* | 日志/异常/审计/数据(JPA 租户基线)/缓存(租户前缀)/安全(token+租户上下文)/存储技术底座 | 按模块 |
+| forge-platform/* | 日志/异常/审计/数据(JPA 租户基线)/缓存(租户前缀)/安全(token+租户上下文)/存储(StorageClient 契约)/excel(fesod 引入引出引擎：模板/解析/校验/报告) | 按模块 |
 | forge-contracts/* | 跨模块接口/DTO/事件/错误码 | ✅ 示例 |
-| forge-services | 业务共享服务：tenant（租户/套餐）/ identity（双端认证/用户）/ organization（组织树/岗位）/ authorization（角色/权限+菜单合一模型）——自动配置库形态，引依赖即得 bean/建表/路由 | ✅ 四服务（2b） |
+| forge-services | 业务共享服务：tenant（租户/套餐）/ identity（双端认证/用户）/ organization（组织树/岗位）/ authorization（角色/权限+菜单合一模型）——自动配置库形态，引依赖即得 bean/建表/路由 | ✅ 四服务（2b）+ exchange（引入引出任务中心，2c） |
 | forge-apps | 具体业务应用 | 📦 Phase 2+ |
-| forge-starters | 统一自动装配：web 基线（forge-spring-boot-starter）+ 按需 data / security / cache starter + 组合型 audit starter（访问/错误日志落库） | ✅ |
-| forge-distributions | 应用组装（先看 forge-demo-app） | ✅ Demo（连库多租户） |
+| forge-starters | 统一自动装配：web 基线（forge-spring-boot-starter）+ 按需 data / security / cache starter + 组合型 audit starter（访问/错误日志落库）+ storage（local/S3 兼容双实现）+ job（xxl-job 执行器接入） | ✅ |
+| forge-distributions | 应用组装（先看 forge-demo-app：mold 域首接入引入引出） | ✅ Demo（连库多租户） |
 | forge-web | 前端 web 系（pnpm workspace）：apps/admin 管理台（登录/动态路由/权限指令/租户/权限字典）+ packages/shared 请求层与类型 | ✅ 基座（Phase 3） |
 | forge-mobile | 移动端占位（独立 uni-app 工程，不共 workspace——理由见其 README） | 📦 占位 |
 | forge-template | 新业务模块脚手架 | 📦 Phase 5 |

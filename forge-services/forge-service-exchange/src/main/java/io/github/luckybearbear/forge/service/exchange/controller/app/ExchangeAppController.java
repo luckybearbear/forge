@@ -48,8 +48,9 @@ import org.springframework.web.multipart.MultipartFile;
  * <p><b>权限分层</b>：类级 {@code exchange:task:view} 放行列表/详情/取消/下载；建任务端点方法级
  * 覆盖 {@code exchange:import}/{@code exchange:export}（功能级）——模型级 authority 的双查由
  * {@link ExchangeTaskService#createImport}/{@code createExport}（经 {@link ExchangeAuthorityChecker}）
- * 执行；模板下载补模型级单查（spec §7.2"模板下载校验 {平台级码, 模型级码}"——平台级即类级
- * view 门禁）。方法安全（@EnableMethodSecurity）由消费应用 forge-security-starter 激活。
+ * 执行；模板下载/取消/文件下载补模型级单查（spec §7.2"校验 {平台级码, 模型级码}"——平台级即
+ * 类级 view 门禁；T17 补齐 spec→计划传导缺口：取消与下载此前仅类级门禁）。方法安全
+ * （@EnableMethodSecurity）由消费应用 forge-security-starter 激活。
  *
  * <p><b>上传入口守卫</b>（spec §9 宏/白名单裁定）：magic number 白名单 {@code 50 4B}（xlsx/zip）
  * 或 {@code D0 CF 11 E0}（xls OLE2），非白名单 EXCH-0415（HTTP 415），不只看扩展名；大小上限
@@ -149,22 +150,29 @@ public class ExchangeAppController {
         return Result.ok(ExchangeTaskView.from(tasks.get(id)));
     }
 
-    /** 协作式取消：PENDING/RUNNING→CANCELED 静默成功；不存在 404 / 已终态 409（EXCH-0409）。 */
+    /**
+     * 协作式取消：PENDING/RUNNING→CANCELED 静默成功；不存在 404 / 已终态 409（EXCH-0409）。
+     * 模型级单查（spec §7.2）先行——403（FORGE-0403）优先于状态机冲突语义。
+     */
     @PutMapping("/tasks/{id}/cancel")
     public Result<Void> cancel(@PathVariable String id) {
+        ExchangeTaskEntity task = tasks.get(id);
+        authorityChecker.require(authorityOf(task));
         tasks.cancel(id);
         return Result.ok();
     }
 
     /**
-     * 文件下载（源文件/错误报告/导出产物）：文件归属校验——fileId 须为该任务三 file_id 列之一
-     * （source/result/errorReport），否则 EXCH-0404（404）；content-type 与文件名回读
-     * exchange_file 元数据行，本体经 {@link InputStreamResource} 流式回传。
+     * 文件下载（源文件/错误报告/导出产物）：模型级单查（spec §7.2）→ 文件归属校验——fileId
+     * 须为该任务三 file_id 列之一（source/result/errorReport），否则 EXCH-0404（404）；
+     * content-type 与文件名回读 exchange_file 元数据行，本体经 {@link InputStreamResource}
+     * 流式回传。
      */
     @GetMapping("/tasks/{id}/files/{fileId}")
     public ResponseEntity<InputStreamResource> download(@PathVariable String id,
             @PathVariable String fileId) {
         ExchangeTaskEntity task = tasks.get(id);
+        authorityChecker.require(authorityOf(task));
         if (!fileId.equals(task.getSourceFileId()) && !fileId.equals(task.getResultFileId())
                 && !fileId.equals(task.getErrorReportFileId())) {
             throw BusinessException.of(ExchangeErrorCodes.EXCH_NOT_FOUND, fileId).withHttpStatus(404);
@@ -180,6 +188,18 @@ public class ExchangeAppController {
     }
 
     // ---------------------------------------------------------------- 内部
+
+    /**
+     * 任务关联模型的 authority 码（按任务方向解析对应侧模型：IMPORT→importModel /
+     * EXPORT→exportModel）：取消/文件下载的模型级单查载体（spec §7.2——平台级即类级
+     * exchange:task:view 门禁先行）。模型对应侧已下线（未注册）时 registry 抛 EXCH-0400/400
+     * ——取消/下载对已下线模型的历史任务不可用，诚实失败优于静默放行（模板下载同款语义）。
+     */
+    private String authorityOf(ExchangeTaskEntity task) {
+        return task.getType() == ExchangeTaskType.IMPORT
+                ? registry.importModel(task.getModelKey()).meta().authority()
+                : registry.exportModel(task.getModelKey()).meta().authority();
+    }
 
     /** 模板模型解析：导入侧优先；双侧皆未注册时 exportModel 抛 EXCH-0400。 */
     private ExchangeSheetMeta templateMetaOf(String key) {

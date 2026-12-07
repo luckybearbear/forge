@@ -159,10 +159,9 @@ class ExchangeImportRunnerTest {
         assertThat(model.batches.get(0).get(1).getStatus()).isEqualTo("DISABLED");
         // 进度：单 chunk（3 行 < 500）增量一次
         verify(repo, times(1)).bumpProgress(eq(TASK_ID), eq(3L), eq(2L), eq(1L));
-        // 错误报告文件已关联至任务行
-        verify(repo).save(org.mockito.ArgumentMatchers.argThat(
-                t -> t instanceof ExchangeTaskEntity
-                        && "report-1".equals(((ExchangeTaskEntity) t).getErrorReportFileId())));
+        // 错误报告文件已关联至任务行（T17 修法：定向 @Modifying attachErrorReport，RUNNING 守卫
+        // 取代全实体 save——取消竞态窗口内不复活终态，0 行即放弃关联）
+        verify(repo).attachErrorReport(TASK_ID, "report-1");
         // 完成事件已发布（成功 2 / 错误 1 / 租户与终态名回填）
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(publisher, times(1)).publishEvent(events.capture());

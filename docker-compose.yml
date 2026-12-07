@@ -1,4 +1,4 @@
-# 可选基础设施栈（PG 供 demo 连库，Redis 供 2b 认证）：docker compose --profile infra up -d
+# 可选基础设施栈（PG 供 demo 连库，Redis 供 2b 认证，RustFS 供引入引出 S3 存储可选后端）：docker compose --profile infra up -d
 services:
   postgres:
     image: postgres:18-alpine
@@ -14,5 +14,16 @@ services:
     image: redis:8-alpine
     profiles: [infra]
     ports: ["6379:6379"]
+  # S3 兼容对象存储（引入引出文件可选后端；demo 默认 forge.storage.type=local 不依赖本服务）
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    profiles: [infra]
+    command: server /data
+    environment:
+      RUSTFS_ACCESS_KEY: forge
+      RUSTFS_SECRET_KEY: forge123456
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [forge-rustfsdata:/data]
 volumes:
   forge-pgdata: {}
+  forge-rustfsdata: {}
