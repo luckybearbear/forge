@@ -1,5 +1,6 @@
 package io.github.luckybearbear.forge.service.exchange;
 
+import io.github.luckybearbear.forge.service.exchange.app.ExchangeProperties;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -7,6 +8,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationExcludeFilter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Bean;
@@ -29,6 +31,9 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
  *     新包 {@code org.springframework.boot.persistence.autoconfigure}）。</li>
  * <li>依赖方向铁律：services 依赖 platform+contracts——exchange 消费契约与 platform/storage/job
  *     各 starter，不依赖任何 service。</li>
+ * <li>app/ 应用服务（T11 起：ExchangeFileService/RetentionCleaner）经组件扫描装配，依赖
+ *     {@code StorageClient} bean（storage-starter 提供）与 JPA 仓库（嵌套配置，消费应用内）；
+ *     {@code ExchangeProperties}（forge.exchange.*）经 {@code @EnableConfigurationProperties} 注册。</li>
  * </ul>
  *
  * <p><b>与 Organization 样板的唯一偏差（T10 RED 实证）</b>：@EnableJpaRepositories 不能裸挂本类——
@@ -48,6 +53,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
         excludeFilters = @ComponentScan.Filter(type = FilterType.CUSTOM,
                 classes = AutoConfigurationExcludeFilter.class))
 @EntityScan(basePackages = "io.github.luckybearbear.forge.service.exchange.domain")
+@EnableConfigurationProperties(ExchangeProperties.class)
 public class ExchangeServiceAutoConfiguration {
 
     /** 引擎校验器（hibernate-validator 在本模块编译期依赖内）；消费应用自带 Validator 时整体让位。 */
