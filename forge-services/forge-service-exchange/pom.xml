@@ -19,6 +19,8 @@
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-storage-starter</artifactId></dependency>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-job-starter</artifactId></dependency>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-core</artifactId></dependency>
+    <!-- TenantContextHolder（启动恢复/T14 执行器 worker 模式的显式租户恢复，照 authorization/identity 先例） -->
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-security</artifactId></dependency>
     <!-- @PreAuthorize 注解编译所需（运行期由消费应用装配 security-starter 激活） -->
     <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-core</artifactId></dependency>
     <!-- 引擎校验器实现（Validator bean 装配用） -->
@@ -28,7 +30,6 @@
     <!-- tests -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-test</artifactId><scope>test</scope></dependency>
-    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-security</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.awaitility</groupId><artifactId>awaitility</artifactId><scope>test</scope></dependency>
   </dependencies>
 </project>

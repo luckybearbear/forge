@@ -55,20 +55,20 @@ public class ExchangeModelRegistry {
         this(importModels, exportModels, List.of());
     }
 
-    /** 按模型 key 取导入模型；未注册抛 EXCH-0400。 */
+    /** 按模型 key 取导入模型；未注册抛 EXCH-0400（HTTP 400，尾号语义，T13 挂载）。 */
     public ImportModel<?> importModel(String key) {
         ImportModel<?> model = importModels.get(key);
         if (model == null) {
-            throw BusinessException.of(ExchangeErrorCodes.EXCH_MODEL_NOT_FOUND, key);
+            throw BusinessException.of(ExchangeErrorCodes.EXCH_MODEL_NOT_FOUND, key).withHttpStatus(400);
         }
         return model;
     }
 
-    /** 按模型 key 取导出模型；未注册抛 EXCH-0400。 */
+    /** 按模型 key 取导出模型；未注册抛 EXCH-0400（HTTP 400，尾号语义，T13 挂载）。 */
     public ExportModel<?> exportModel(String key) {
         ExportModel<?> model = exportModels.get(key);
         if (model == null) {
-            throw BusinessException.of(ExchangeErrorCodes.EXCH_MODEL_NOT_FOUND, key);
+            throw BusinessException.of(ExchangeErrorCodes.EXCH_MODEL_NOT_FOUND, key).withHttpStatus(400);
         }
         return model;
     }
