@@ -10,7 +10,7 @@
   </parent>
   <artifactId>forge-storage-starter</artifactId>
   <name>Forge :: Starter :: Storage</name>
-  <description>StorageClient 实现 + 装配：local（默认）/ minio（S3 兼容）按 forge.storage.type 切换。</description>
+  <description>StorageClient 实现 + 装配：local（默认）/ s3（S3 兼容端点：RustFS/MinIO/云 OSS/COS）按 forge.storage.type 切换。</description>
   <dependencies>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-storage</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>

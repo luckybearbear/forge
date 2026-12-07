@@ -53,7 +53,7 @@ forge-distributions/forge-demo-app   mold 模块声明导入/导出模型（首�
 - `storage-starter → platform-storage`（+ AWS SDK v2，BOM 统一版本）
 - `mold（demo-app 内）→ platform-excel`：实现 SPI 接口是 mold 包自身唯一的编译依赖；service-exchange 由 demo-app 组装层引用（apps/distributions 依赖 services 合法），mold 代码不触 service 内部包
 - BOM 登记：5 个新模块坐标 + `fesod-sheet`（org.apache.fesod）、`awssdk-bom`、`xxl-job-core`（SDK 选型实施期可复评 MinIO Java SDK，接口不变）
-- compose（profile infra）新增 `minio`（9000/9001）；S3 实现支持启动 `ensure-bucket`（免 mc 初始化容器）；**xxl-job-admin 不进 demo compose**——`forge.job.enabled=false` 时 starter 零装配，需要控制台式调度的产品自行部署 admin 并启用
+- compose（profile infra）新增 `rustfs`（Apache2.0 的 MinIO 替代，9000/9001，镜像 rustfs/rustfs:1.0.7）；S3 实现支持启动 `ensure-bucket`（免 mc 初始化容器）；**xxl-job-admin 不进 demo compose**——`forge.job.enabled=false` 时 starter 零装配，需要控制台式调度的产品自行部署 admin 并启用
 
 ## 4. 引擎：列模型与 SPI（forge-platform-excel）
 
@@ -192,7 +192,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 
 - mold 域新增 `MoldImportModel`（行 POJO：moldNumber/name/spec/location…，`@ExcelProperty` + Bean Validation；UPSERT by `moldNumber`）与 `MoldExportModel`（Repository 分页 fetchPage）；mold 域迁移自种 `mold:import`/`mold:export` 权限行。
 - demo-app README 增 curl 演示：模板下载 → 造一个含错误行的 xlsx → 导入 → 轮询任务 → PARTIAL_SUCCESS → 下载错误报告。
-- `SPRING_PROFILES_ACTIVE=demo` 下 storage 默认 local（demo 不强依赖 MinIO）。
+- `SPRING_PROFILES_ACTIVE=demo` 下 storage 默认 local（demo 不强依赖 S3 端点）。
 
 ## 9. Excel 能力面裁定（评估定案）
 
@@ -218,7 +218,7 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 | platform-excel 转换/下拉 | 字典列值↔标签双向转换（含解析失败→行错误，对照 yudao 静默 null 缺陷）；隐藏 sheet 下拉生成与行数上限；`ColumnSelectProvider` SPI 发现 |
 | storage-starter 单测 | local 实现 CRUD；条件装配（type 切换） |
 | job-starter 单测 | 条件装配（`forge.job.enabled` 开关：false 零 bean / true 装配执行器）；`@EnableScheduling` 生效 |
-| storage-starter 集成 | Testcontainers MinIO 跑 S3 实现（无 Docker 自动 skip，惯例不变） |
+| storage-starter 集成 | Testcontainers RustFS 跑 S3 实现（无 Docker 自动 skip，惯例不变） |
 | service-exchange | Modulith 边界测试（照 ModulithBoundaryTest）；Testcontainers PG/Redis 全生命周期集成（storage 用 local，不依赖 MinIO 容器）：建任务→执行→SUCCESS/PARTIAL_SUCCESS/FAILED/CANCELED、租户隔离（跨租户 EXCH-0404）、权限拒绝 403、取消冲突 EXCH-0409、事件登记 |
 | demo 冒烟 | mold 导入全链路 + 错误报告下载；`SPRING_PROFILES_ACTIVE=demo` 可重启幂等 |
 
@@ -233,6 +233,6 @@ PENDING → RUNNING → SUCCESS（0 错误行）
 | Excel 库演进 | EasyExcel→FastExcel→Apache Fesod 一脉相承（更名不换 API 血统，yudao 已实战验证 fesod-sheet）；引擎层已隔离其公开类型（SPI/注解自持），必要时可换 POI 原生实现，接入方零改动 |
 | AWS SDK v2 vs MinIO Java SDK | 实施期复评（依赖体积/传递冲突）；接口不变，仅 starter 内部实现差异 |
 | 进度无真实百分比（导入） | §6.3 已裁定：行数语义，不虚构；如需百分比 v2 两遍扫描再议 |
-| compose/CI 影响 | minio 仅 profile infra 可选；CI 集成测试沿用"无 Docker 自动 skip"，不新增硬依赖；service-exchange 集成用 local 存储免 MinIO |
+| compose/CI 影响 | rustfs 仅 profile infra 可选；CI 集成测试沿用"无 Docker 自动 skip"，不新增硬依赖；service-exchange 集成用 local 存储免容器 |
 | auth_permission 跨域种子 | 字典归 authorization 管的现状延续，本特性新增行不动旧脚本（Flyway 一次性变更规则） |
 | 调度演进 | v1 一次性执行收在内部 `TaskExecutor` 接口（外部契约不依赖执行方式）；产品出现控制台式调度计划需求时，`forge.job.enabled=true` + `@XxlJob` handler 桥接即可，无需改 service-exchange 对外 API（yudao 双轨同构已验证） |

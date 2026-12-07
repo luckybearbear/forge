@@ -46,6 +46,11 @@ public class ForgeStorageAutoConfiguration {
             throw new IllegalStateException(
                     "forge.storage.type=s3 需要配置 forge.storage.s3.endpoint 与 forge.storage.s3.bucket");
         }
+        if (s3.getAccessKey() == null || s3.getAccessKey().isBlank()
+                || s3.getSecretKey() == null || s3.getSecretKey().isBlank()) {
+            throw new IllegalStateException(
+                    "forge.storage.type=s3 需要配置 forge.storage.s3.access-key 与 forge.storage.s3.secret-key");
+        }
         S3Client client = S3Client.builder()
                 .endpointOverride(URI.create(s3.getEndpoint()))
                 .region(Region.US_EAST_1)
