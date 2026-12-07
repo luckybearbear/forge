@@ -29,6 +29,9 @@
     <dependency><groupId>org.springframework.modulith</groupId><artifactId>spring-modulith-events-api</artifactId></dependency>
     <!-- tests -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    <!-- T15 集成测试 MockMvc：Boot 4 将 @AutoConfigureMockMvc/MockMvc 自动配置移入技术模块
+         spring-boot-webmvc-test（org.springframework.boot.webmvc.test.autoconfigure，本仓首用） -->
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-webmvc-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.awaitility</groupId><artifactId>awaitility</artifactId><scope>test</scope></dependency>
   </dependencies>
