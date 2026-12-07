@@ -2,16 +2,23 @@ package io.github.luckybearbear.forge.service.exchange;
 
 import io.github.luckybearbear.forge.platform.core.CurrentTenantSupplier;
 import io.github.luckybearbear.forge.platform.storage.StorageClient;
+import io.github.luckybearbear.forge.service.exchange.app.ExchangeChunkService;
+import io.github.luckybearbear.forge.service.exchange.app.ExchangeExportRunner;
 import io.github.luckybearbear.forge.service.exchange.app.ExchangeFileService;
+import io.github.luckybearbear.forge.service.exchange.app.ExchangeImportRunner;
 import io.github.luckybearbear.forge.service.exchange.app.ExchangeProperties;
 import io.github.luckybearbear.forge.service.exchange.app.ExchangeTaskService;
 import io.github.luckybearbear.forge.service.exchange.app.ExchangeTaskStartupRecovery;
 import io.github.luckybearbear.forge.service.exchange.app.RetentionCleaner;
+import io.github.luckybearbear.forge.service.exchange.app.TaskExecutor;
+import io.github.luckybearbear.forge.service.exchange.app.VirtualThreadTaskExecutor;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeFileRepository;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeTaskRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -27,6 +34,8 @@ class ExchangeServiceAutoConfigurationTest {
             .withBean(StorageClient.class, () -> mock(StorageClient.class))
             .withBean(ExchangeFileRepository.class, () -> mock(ExchangeFileRepository.class))
             .withBean(ExchangeTaskRepository.class, () -> mock(ExchangeTaskRepository.class))
+            .withBean(TransactionTemplate.class,
+                    () -> new TransactionTemplate(mock(PlatformTransactionManager.class)))
             .withBean(CurrentTenantSupplier.class, () -> new CurrentTenantSupplier() {
                 @Override public Optional<String> currentTenantId() { return Optional.empty(); }
                 @Override public boolean ignore() { return false; }
@@ -65,6 +74,22 @@ class ExchangeServiceAutoConfigurationTest {
         runner.run(ctx -> {
             assertThat(ctx).hasSingleBean(ExchangeTaskService.class);
             assertThat(ctx).hasSingleBean(ExchangeTaskStartupRecovery.class);
+        });
+    }
+
+    /**
+     * T14 起：执行器/导入导出 Runner/批事务服务入扫——最小上下文以 mock {@link TransactionTemplate}
+     * 供给（真实装配由 Boot 事务自动配置在唯一 PlatformTransactionManager 时提供）；
+     * 上下文关闭触发 @PreDestroy 关闭虚拟线程执行器（无在跑任务即立即返回）。
+     */
+    @Test
+    void providesExecutorAndRunnerBeans() {
+        runner.run(ctx -> {
+            assertThat(ctx).hasSingleBean(ExchangeChunkService.class);
+            assertThat(ctx).hasSingleBean(ExchangeImportRunner.class);
+            assertThat(ctx).hasSingleBean(ExchangeExportRunner.class);
+            assertThat(ctx).hasSingleBean(VirtualThreadTaskExecutor.class);
+            assertThat(ctx.getBean(TaskExecutor.class)).isSameAs(ctx.getBean(VirtualThreadTaskExecutor.class));
         });
     }
 }
