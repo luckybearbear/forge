@@ -56,6 +56,17 @@
       <groupId>io.github.luckybearbear</groupId>
       <artifactId>forge-service-authorization</artifactId>
     </dependency>
+    <!-- 引入引出首接入（Task 16）：任务中心（spi 包 ImportModel/ExportModel 实现为 demo bean
+         即入注册表；jar 内 db/migration 与权限种子随 Flyway 合并执行）+ 引擎注解
+         （@ExchangeSheet/@ExchangeColumn/@ExcelProperty——demo 代码直接引用，显式声明不赖传递）。 -->
+    <dependency>
+      <groupId>io.github.luckybearbear</groupId>
+      <artifactId>forge-service-exchange</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.luckybearbear</groupId>
+      <artifactId>forge-platform-excel</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springframework.modulith</groupId>
       <artifactId>spring-modulith-starter-core</artifactId>

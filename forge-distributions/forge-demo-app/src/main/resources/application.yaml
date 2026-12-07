@@ -1,6 +1,12 @@
 spring:
   application:
     name: forge-demo-app
+  servlet:
+    multipart:
+      # 引入引出上传上限（Task 16）：文件上限对齐 forge.exchange.max-file-size-bytes 默认 20MiB，
+      # 请求上限留出 multipart 编码开销余量（边界拒绝在请求层给 4xx，而非解析中途断裂）
+      max-file-size: 20MB
+      max-request-size: 21MB
   datasource:
     # 本地/部署经环境变量覆盖；默认 forge/forge/forge 三元组与根 compose 的 postgres 服务一致
     # （compose 实例上另建 forge_demo 库即可直连；常驻实例经 FORGE_DB_* 换成真实凭据，README）

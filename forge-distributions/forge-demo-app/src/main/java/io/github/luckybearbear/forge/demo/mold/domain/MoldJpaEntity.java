@@ -16,6 +16,13 @@ import jakarta.persistence.Table;
 @Table(name = "mold")
 public class MoldJpaEntity extends AbstractTenantEntity {
 
+    /**
+     * 业务键（Task 16 引入引出）：导入 UPSERT 按 (tenant_id, mold_number) 合并（唯一索引限
+     * 未删除行，V202611191200）。可空——存量 API 注册路径（register）无编码，NULL 不入部分索引。
+     */
+    @Column(name = "mold_number", length = 64)
+    private String moldNumber;
+
     @Column(nullable = false, length = 128)
     private String name;
 
@@ -33,6 +40,15 @@ public class MoldJpaEntity extends AbstractTenantEntity {
         this.specification = specification;
         this.status = status;
     }
+
+    public MoldJpaEntity(String moldNumber, String name, String specification, MoldStatus status) {
+        this(name, specification, status);
+        this.moldNumber = moldNumber;
+    }
+
+    public String getMoldNumber() { return moldNumber; }
+
+    public void setMoldNumber(String moldNumber) { this.moldNumber = moldNumber; }
 
     public String getName() { return name; }
 
