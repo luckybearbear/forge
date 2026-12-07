@@ -26,7 +26,7 @@
 | 本期范围 | 通用引擎 + mold 首接入；前端组件下期 | 引擎一次投资多模块摊薄；demo 接入即验收 |
 | 执行模式 | **异步任务中心**（任务表/状态机/进度/轮询），不走同步 | 面向十万行级；代价：任务表+执行器+进度更新 |
 | 导入语义 | **模型声明式**：模型声明业务键与写入模式（UPSERT / INSERT_ONLY） | 基础资料（upsert）与单据（仅新增）语义由接入方定，引擎提供两套回调 |
-| 文件存储 | **元数据入库、文件实体走对象存储**；`forge.storage.type` 配置切换（`local` / `minio`），对齐苍穹 attachmentServer.type 思路 | DB 不放大文件；MinIO/S3 兼容为生产姿势，local 为开发/测试零依赖兜底 |
+| 文件存储 | **元数据入库、文件实体走对象存储**；`forge.storage.type` 配置切换（`local` / `s3`），对齐苍穹 attachmentServer.type 思路 | DB 不放大文件；S3 兼容端点（RustFS/MinIO/云 OSS/COS，自建参考 RustFS——Apache2.0 无 AGPL 疑虑）为生产姿势，local 为开发/测试零依赖兜底 |
 | Excel 库 | **Apache Fesod**（`org.apache.fesod:fesod-sheet`；血统 EasyExcel→FastExcel→捐 Apache 更名，yudao excel starter 已实战采用） | 注解列模型 + SAX 流式读 + 流式写 + 转换器/SheetWriteHandler 扩展点齐全（下拉/字典双向转换全靠这两个扩展点，见 §4）；POI 原生样板量 2~3 倍 |
 | 模块落位 | 三层：`forge-platform-excel`（引擎）+ `forge-storage-starter`（存储实现装配）+ `forge-service-exchange`（任务中心）+ `forge-contract-exchange`（跨域事件/错误码） | 对齐分层规则：技术横切进 platform、业务通用进 services、apps 只接入；引擎可脱离任务中心复用 |
 | 调度底座 | **`forge-job-starter`**（装配形态参考 yudao-spring-boot-starter-job）：`@EnableScheduling` 基线 + xxl-job 执行器 **opt-in**（`forge.job.enabled` 默认 false）；导入导出**一次性执行不进调度器**（service-exchange 内部虚拟线程执行器） | 调度（cron）与一次性异步命令分离（yudao 双轨同构：xxl-job/@Scheduled 管 cron，@Async 管一次性）；xxl-job-admin 部署为产品级选项，demo 零新基础设施——enabled 默认值与 yudao（true）反转，因 forge 是库形态底座 |
@@ -37,7 +37,7 @@
 ```
 forge-platform-excel        引擎：列模型注解/校验框架/模板生成/错误报告生成/流式读写封装（FastExcel）
 forge-platform-storage      仅扩接口：+delete/+exists（实现不进本模块，保持接口模块零重依赖）
-forge-storage-starter       StorageClient 实现 + 装配：LocalStorageClient（type=local）/ S3StorageClient（type=minio，AWS SDK v2，兼容 MinIO/云 S3）
+forge-storage-starter       StorageClient 实现 + 装配：LocalStorageClient（type=local）/ S3StorageClient（type=s3，AWS SDK v2，兼容 RustFS/MinIO/云 S3/OSS/COS）
 forge-job-starter           调度底座装配（参考 yudao-spring-boot-starter-job）：@EnableScheduling 基线 +
                             xxl-job 执行器 opt-in（forge.job.enabled 默认 false → 零 bean；启用时装配
                             XxlJobSpringExecutor：admin 地址/accessToken/appName/port/logPath 配置面照搬 yudao）
@@ -102,9 +102,10 @@ public interface ExportModel<T> {
 
 | 配置 | 说明 |
 |---|---|
-| `forge.storage.type` | `local`（默认，开发/测试零依赖）/ `minio`（S3 兼容：MinIO、云 S3、OSS S3 端点） |
+| `forge.storage.type` | `local`（默认，开发/测试零依赖）/ `s3`（S3 兼容端点：RustFS、MinIO、云 S3/OSS/COS） |
 | `forge.storage.local.base-dir` | local 实现根目录 |
-| `forge.storage.minio.endpoint/access-key/secret-key/bucket` | 对齐苍穹 attachmentServer 配置面（url/accessKey/secretKey/bucket）；`ensure-bucket` 默认 true |
+| `forge.storage.s3.endpoint/access-key/secret-key/bucket` | 对齐苍穹 attachmentServer 配置面（url/accessKey/secretKey/bucket）；`ensure-bucket` 默认 true |
+| `forge.storage.s3.path-style` | 寻址风格：RustFS/MinIO 必须 true（默认）；阿里 OSS/腾讯 COS 等云端点要求 virtual-host style，设 false |
 
 Swift 等其他对象存储为后续 SPI 扩展，本期不做。`ConditionalOnProperty` 装配，单实现生效，未配置回退 local。
 

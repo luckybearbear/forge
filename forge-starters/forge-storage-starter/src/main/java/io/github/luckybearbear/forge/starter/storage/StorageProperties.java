@@ -5,20 +5,20 @@ import java.nio.file.Paths;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * forge.storage.* 属性：{@code forge.storage.type} 选定实现（local|minio，默认 local），
- * 其余为各实现的连接参数。minio 各项在 type=local 时闲置（Task 7 装配 MinIO 实现时生效）。
+ * forge.storage.* 属性：{@code forge.storage.type} 选定实现（local|s3，默认 local），
+ * 其余为各实现的连接参数。s3 各项在 type=local 时闲置。
  */
 @ConfigurationProperties(prefix = "forge.storage")
 public class StorageProperties {
 
-    /** 存储实现类型：local（本地文件系统，默认）| minio（S3 兼容对象存储）。 */
+    /** 存储实现类型：local（本地文件系统，默认）| s3（S3 兼容对象存储：MinIO/云 OSS/COS 等）。 */
     private Type type = Type.LOCAL;
 
     /** local 实现参数。 */
     private final Local local = new Local();
 
-    /** minio（S3 兼容）实现参数。 */
-    private final Minio minio = new Minio();
+    /** s3（S3 兼容端点）实现参数。 */
+    private final S3 s3 = new S3();
 
     public Type getType() {
         return type;
@@ -32,15 +32,15 @@ public class StorageProperties {
         return local;
     }
 
-    public Minio getMinio() {
-        return minio;
+    public S3 getS3() {
+        return s3;
     }
 
     public enum Type {
         /** 本地文件系统实现。 */
         LOCAL,
-        /** MinIO / S3 兼容对象存储实现（Task 7 提供）。 */
-        MINIO
+        /** S3 兼容对象存储实现（MinIO、云 S3/OSS/COS 等端点）。 */
+        S3
     }
 
     /** local 实现参数：base-dir 默认 {@code ${java.io.tmpdir}/forge-storage}。 */
@@ -58,10 +58,10 @@ public class StorageProperties {
         }
     }
 
-    /** minio（S3 兼容）实现参数（Task 7 装配时生效）。 */
-    public static class Minio {
+    /** s3（S3 兼容端点）实现参数。 */
+    public static class S3 {
 
-        /** S3 端点（如 https://minio.example.com）。 */
+        /** S3 端点（如 http://127.0.0.1:9000 或云厂商 S3 兼容端点）。 */
         private String endpoint;
 
         /** 访问密钥 ID。 */
@@ -72,6 +72,12 @@ public class StorageProperties {
 
         /** 目标 bucket 名。 */
         private String bucket;
+
+        /**
+         * 是否 path-style 寻址（{@code endpoint/bucket/key}）。RustFS/MinIO 必须 true（默认）；
+         * 阿里 OSS/腾讯 COS 等云端点要求 virtual-host style，设 false。
+         */
+        private boolean pathStyle = true;
 
         /** 启动时 bucket 不存在是否自动创建。 */
         private boolean ensureBucket = true;
@@ -106,6 +112,14 @@ public class StorageProperties {
 
         public void setBucket(String bucket) {
             this.bucket = bucket;
+        }
+
+        public boolean isPathStyle() {
+            return pathStyle;
+        }
+
+        public void setPathStyle(boolean pathStyle) {
+            this.pathStyle = pathStyle;
         }
 
         public boolean isEnsureBucket() {
