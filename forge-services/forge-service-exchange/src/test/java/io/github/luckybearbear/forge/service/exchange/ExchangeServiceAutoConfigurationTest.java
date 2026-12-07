@@ -35,4 +35,17 @@ class ExchangeServiceAutoConfigurationTest {
             assertThat(ctx).hasSingleBean(RetentionCleaner.class);
         });
     }
+
+    /** T12 起：注册表/权限校验器入扫——最小上下文无任何 SPI 实现时注入空列表，注册表为空索引。 */
+    @Test
+    void providesRegistryAndAuthorityCheckerBeans() {
+        runner.run(ctx -> {
+            assertThat(ctx).hasSingleBean(
+                    io.github.luckybearbear.forge.service.exchange.app.ExchangeModelRegistry.class);
+            assertThat(ctx).hasSingleBean(
+                    io.github.luckybearbear.forge.service.exchange.app.ExchangeAuthorityChecker.class);
+            assertThat(ctx.getBean(io.github.luckybearbear.forge.service.exchange.app.ExchangeModelRegistry.class)
+                    .list()).isEmpty();
+        });
+    }
 }
