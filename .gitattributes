@@ -1,0 +1,7 @@
+# 统一行尾：文本文件一律 LF 入库与检出（根治 Windows autocrlf=true 的幽灵 M 伪影）。
+# text=auto 由 git 自动识别二进制（图片/字体等不受影响）。
+* text=auto eol=lf
+
+# Windows 批处理必须 CRLF（否则 cmd 解析异常）
+*.bat text eol=crlf
+*.cmd text eol=crlf
