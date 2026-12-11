@@ -160,11 +160,12 @@ class SecurityStarterIntegrationTest extends AbstractIntegrationTest {
         assertThat(anonymous.getStatusCode().value()).isEqualTo(401);
         assertThat(anonymous.getBody()).contains("FORGE-0401");
 
-        // 登录例外不受门槛影响（permitAll 先匹配）：未认证也非 403（permit-all 下 401/404 皆可，此处
-        // 只断言不落 403——路径无控制器时 401 语义由链前段决定，403 才说明门槛误吞）
-        ResponseEntity<String> loginPath = rest.exchange(url("/admin-api/auth/login"),
-                org.springframework.http.HttpMethod.GET, new HttpEntity<>(bearer(member.token())), String.class);
-        assertThat(loginPath.getStatusCode().value()).isNotEqualTo(403);
+        // 登录例外不受门槛影响（permitAll 先匹配）：真实匿名请求（无 Authorization 头——评审 I-1
+        // 修正：误带 token 会失去证明力，authenticated() 下带 token 同样非 403，假绿）。断言非
+        // 401/非 403：401/403 说明链拒了匿名请求（permitAll 失效）；预期落到 404（TestApp 无该
+        // GET 控制器，permitAll 放行后进入 MVC 分发无 handler）——permitAll 先匹配的稳定信号
+        ResponseEntity<String> anonymousLogin = rest.getForEntity(url("/admin-api/auth/login"), String.class);
+        assertThat(anonymousLogin.getStatusCode().value()).isNotIn(401, 403);
     }
 
     @Test

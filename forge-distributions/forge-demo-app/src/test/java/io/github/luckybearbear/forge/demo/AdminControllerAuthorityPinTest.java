@@ -6,7 +6,6 @@ import io.github.luckybearbear.forge.service.tenant.controller.admin.TenantAdmin
 import io.github.luckybearbear.forge.service.tenant.controller.admin.TenantPackageAdminController;
 import io.github.luckybearbear.forge.starter.security.ForgeSecurityProperties;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +21,7 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.ClassUtils;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -117,6 +117,31 @@ class AdminControllerAuthorityPinTest {
 
     // ---------------------------------------------------------------- 扫描与反射
 
+    /**
+     * 评审 I-2 回归锚：端点枚举必须覆盖继承端点（Spring MVC 会在子类 handler 上注册继承的
+     * public 映射方法）。探针类非 {@code @RestController} 且栖身本测试包（不含
+     * {@code .controller.admin}）——不进扫描集，不污染钉子主体。
+     */
+    @Test
+    void endpointEnumerationCoversInheritedEndpoints() {
+        assertThat(endpointMethods(InheritedEndpointChild.class))
+                .extracting(Method::getName)
+                .containsExactly("inheritedEndpoint");
+    }
+
+    /** 探针基类：带一个端点方法，仅由子类继承触达。 */
+    static class InheritedEndpointBase {
+        @SuppressWarnings("unused")
+        @GetMapping("/inherited")
+        public String inheritedEndpoint() {
+            return "inherited";
+        }
+    }
+
+    /** 探针子类：自身零声明端点——枚举不到继承方法即锚红。 */
+    static class InheritedEndpointChild extends InheritedEndpointBase {
+    }
+
     private static List<Class<?>> scanAdminControllers() {
         ClassPathScanningCandidateComponentProvider provider =
                 new ClassPathScanningCandidateComponentProvider(false);
@@ -125,7 +150,9 @@ class AdminControllerAuthorityPinTest {
         Set<Class<?>> classes = new LinkedHashSet<>();
         for (BeanDefinition candidate : provider.findCandidateComponents(BASE_PACKAGE)) {
             String className = candidate.getBeanClassName();
-            if (!ClassUtils.getPackageName(className).contains(".controller.admin")) {
+            // 与 ForgeApiPrefixRequestMappingHandlerMapping 同一规范化判断（padded 后完整段
+            // .controller.admin.——评审 Minor 3 吸收：contains 半段匹配略宽于路由判定）
+            if (!("." + ClassUtils.getPackageName(className) + ".").contains(".controller.admin.")) {
                 continue;
             }
             classes.add(load(className));
@@ -141,10 +168,15 @@ class AdminControllerAuthorityPinTest {
         }
     }
 
-    /** 端点方法：public 且带 {@code @RequestMapping} 系注解（GetMapping/PostMapping 等 meta 携带）。 */
+    /**
+     * 端点方法：public 且带 {@code @RequestMapping} 系注解（GetMapping/PostMapping 等 meta 携带）。
+     * {@code getMethods()} 含父类/接口继承的 public 方法——Spring MVC 会在子类 handler 上注册
+     * 继承端点，钉子必须一并核查（评审 I-2 修正：getDeclaredMethods 漏检继承端点）；
+     * getMethods 无重复（同名同签名取最具体声明），bridge/synthetic 排除防误报。
+     */
     private static List<Method> endpointMethods(Class<?> controller) {
-        return Arrays.stream(controller.getDeclaredMethods())
-                .filter(method -> Modifier.isPublic(method.getModifiers()))
+        return Arrays.stream(controller.getMethods())
+                .filter(method -> !method.isBridge() && !method.isSynthetic())
                 .filter(method -> AnnotatedElementUtils.hasAnnotation(method, RequestMapping.class))
                 .toList();
     }
