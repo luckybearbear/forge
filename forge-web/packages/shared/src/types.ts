@@ -2,6 +2,7 @@
  * 后端同构 DTO 类型（spec 2026-11-18 §5.2——MVP 手写，OpenAPI 生成 Phase 3+ 候选）。
  * Instant 在 JSON 里统一以 ISO-8601 字符串表示（`string`），可空字段对齐后端 record。
  */
+import type { ExchangeTaskStatus, ExchangeTaskType } from './enums';
 
 /** 平台统一响应包装（platform-core Result）：`code` 为字符串码，`'OK'` 即成功；业务码失败仅 toast `message`，不按码分支（附录 C）。 */
 export interface Result<T = unknown> {
@@ -119,3 +120,39 @@ export interface UpdatePermissionRequest {
 
 /** 字典树节点（GET /permissions 默认树形返回）——与 MenuNode 同构（Task 1 已合一）。 */
 export type PermissionNode = MenuNode;
+
+/** exchange 模型摘要（后端 ModelSummary 同构：key/name/type；同一 key 可双侧各一行）。 */
+export interface ExchangeModelSummary {
+  key: string;
+  name: string;
+  type: ExchangeTaskType;
+}
+
+/**
+ * 引入引出任务视图（后端 ExchangeTaskView 同构）。
+ *
+ * **Long→String 契约**：后端全局 `JacksonLongToStringModule` 把所有 `long` 序列化为字符串——
+ * 行计数三字段 `processedRows/successRows/errorRows` 在 JSON 里是字符串，故此处一律 `string`
+ * （展示时由调用方 `Number()`）。id 本为字符串；三个文件 id 供下载端点寻址（null 即无该文件）。
+ */
+export interface ExchangeTaskDTO {
+  id: string;
+  type: ExchangeTaskType;
+  modelKey: string;
+  status: ExchangeTaskStatus;
+  /** 已处理行数（字符串形态的 long）。 */
+  processedRows: string;
+  /** 成功行数（字符串形态的 long）。 */
+  successRows: string;
+  /** 失败行数（字符串形态的 long）。 */
+  errorRows: string;
+  sourceFileId: string | null;
+  errorReportFileId: string | null;
+  resultFileId: string | null;
+  errorMessage: string | null;
+}
+
+/** 创建导出任务请求体（POST /exchange/exports）：filter 条件透传为后端 v2 演进项，本期仅 modelKey。 */
+export interface CreateExportRequest {
+  modelKey: string;
+}
