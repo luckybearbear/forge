@@ -8,6 +8,7 @@ import io.github.luckybearbear.forge.platform.security.token.TokenStore;
 import io.github.luckybearbear.forge.platform.test.AbstractIntegrationTest;
 import io.github.luckybearbear.forge.platform.test.TenantTestSupport;
 import io.github.luckybearbear.forge.service.identity.IdentityServiceAutoConfiguration;
+import io.github.luckybearbear.forge.service.identity.app.AdminLoginRequest;
 import io.github.luckybearbear.forge.service.identity.app.AppLoginRequest;
 import io.github.luckybearbear.forge.service.identity.app.AuthService;
 import io.github.luckybearbear.forge.service.identity.app.LoginResponse;
@@ -93,6 +94,29 @@ class IdentityServicePermissionsGrantTest extends AbstractIntegrationTest {
 
         LoginResponse response = authService.appLogin(
                 new AppLoginRequest("granted", "granted", "Passw0rd123"));
+
+        assertThat(tokenStore.resolve(response.token()))
+                .hasValueSatisfying(stored -> {
+                    assertThat(stored.grant().authorities())
+                            .containsExactlyInAnyOrder("user:manage", "mold:read");
+                    assertThat(stored.grant().tenantId()).isEqualTo(TENANT_ID);
+                    assertThat(stored.grant().userId()).isEqualTo(created.id());
+                    assertThat(stored.grant().userType()).isEqualTo(AuthService.USER_TYPE_MEMBER);
+                });
+    }
+
+    /**
+     * 登录分流（tenant-admin-console-identity Task 2）装配侧实证：带非空白 tenantCode 的
+     * {@code adminLogin} 与 {@code appLogin} 等价——MEMBER grant 携带按 (tenantId, userId)
+     * 查得的业务权限点（租户管理台菜单/业务码授权面即此语义）。
+     */
+    @Test
+    void adminLoginWithTenantCodeGrantCarriesPermissionAuthorities() {
+        UserDTO created = TenantTestSupport.runAsResult(TENANT_ID,
+                () -> userService.create("granted-admin", null, "Passw0rd123"));
+
+        LoginResponse response = authService.adminLogin(
+                new AdminLoginRequest("granted-admin", "Passw0rd123", "granted"));
 
         assertThat(tokenStore.resolve(response.token()))
                 .hasValueSatisfying(stored -> {

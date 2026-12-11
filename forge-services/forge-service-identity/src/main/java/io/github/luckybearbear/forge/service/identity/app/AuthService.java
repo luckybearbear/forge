@@ -39,9 +39,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 双端登录编排：app 登录（租户校验→用户查询→密码→权限集→token）/ admin 登录（平台管理员，
- * 全局表直查）/ logout（吊销当前 token）/ me（SecurityContext 快照）/ admin 自助改密
- * （{@link #changeAdminPassword}——种子口令更换通道，旧 token 全吊销）。
+ * 双端登录编排：app 登录（租户校验→用户查询→密码→权限集→token）/ admin 登录（双身份分流——
+ * 请求带租户编码等价 app 登录全语义（MEMBER token），否则平台管理员全局表直查（PLATFORM
+ * token），见 {@link #adminLogin}）/ logout（吊销当前 token）/ me（SecurityContext 快照）/
+ * admin 自助改密（{@link #changeAdminPassword}——种子口令更换通道，旧 token 全吊销）。
  *
  * <p><b>登录上下文管理（@TenantId 判别式与租户上下文）</b>：
  * <ul>
@@ -142,10 +143,27 @@ public class AuthService {
         return new LoginResponse(token.token(), token.expiresAt(), user.getId(), tenant.id());
     }
 
-    /** admin 端登录：平台管理员（全局表直查）；grant.tenantId=null（平台 token 不填充租户上下文），
-     *  authorities 携带 {@link AuthorizationConstants#PLATFORM_AUTHORITY}（/admin-api/** 面的准入信号，
-     *  评审 Important-2；常量单源契约化——评审 Minor-1）。 */
+    /**
+     * admin 端登录（双身份分流，tenant-admin-console-identity Task 2）：请求体可选
+     * {@code tenantCode}——
+     * <ul>
+     * <li><b>非空白</b> → 租户登录全语义：一行委托 {@link #appLogin}（租户校验 TENANT-0404/0423
+     *     与 app 端同构可见不掩蔽、恒时比较、{@link UserPermissionsQuery} 权限集装配），
+     *     MEMBER grant 带 tenantId 与业务 authorities；不改 {@code appLogin}，不新增比较路径——
+     *     恒时性结构性继承（两分支各恰一次等代价 bcrypt，凭据错误同码同文案 IDENT-0401，
+     *     防枚举双分支）。</li>
+     * <li><b>空/空白</b> → 现平台路径不变：平台管理员（全局表直查）；grant.tenantId=null
+     *     （平台 token 不填充租户上下文），authorities 恰携
+     *     {@link AuthorizationConstants#PLATFORM_AUTHORITY}——该 authority 是平台面控制器
+     *     （类级 {@code hasAuthority('PLATFORM')}）的准入信号；{@code /admin-api/**} 链门槛本身
+     *     已放宽为 authenticated（链语义 Task 1 修订，本 javadoc 口径随此修正——Task 1 评审
+     *     Minor-5）。常量单源契约化——Task 4 评审 Minor-1。</li>
+     * </ul>
+     */
     public LoginResponse adminLogin(AdminLoginRequest request) {
+        if (request.tenantCode() != null && !request.tenantCode().isBlank()) {
+            return appLogin(new AppLoginRequest(request.tenantCode(), request.username(), request.password()));
+        }
         PlatformAdminEntity admin = adminRepository.findByUsername(request.username()).orElse(null);
         if (!constantTimeVerified(admin != null && admin.getStatus() == UserStatus.ENABLED,
                 request.password(), admin == null ? null : admin.getPasswordHash())) {

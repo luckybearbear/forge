@@ -243,7 +243,7 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
     @Test
     void adminLoginIssuesPlatformTokenWithNullTenantGrant() {
         // 种子管理员（Flyway：admin/admin123，README 记初始口令）
-        LoginResponse response = authService.adminLogin(new AdminLoginRequest("admin", "admin123"));
+        LoginResponse response = authService.adminLogin(new AdminLoginRequest("admin", "admin123", null));
 
         assertThat(response.token()).isNotBlank();
         assertThat(response.tenantId()).isNull();
@@ -259,9 +259,106 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
                 .containsExactly(AuthorizationConstants.PLATFORM_AUTHORITY);
 
         // admin 侧同样不泄露存在性：坏密码/未知管理员同码同文案
-        assertThat(catchAdminLogin("admin", "wrong-pass").getMessage())
-                .isEqualTo(catchAdminLogin("ghost-admin", "admin123").getMessage())
+        assertThat(catchAdminLogin(null, "admin", "wrong-pass").getMessage())
+                .isEqualTo(catchAdminLogin(null, "ghost-admin", "admin123").getMessage())
                 .isEqualTo("用户名或密码错误");
+    }
+
+    /**
+     * 登录分流（tenant-admin-console-identity Task 2）：AdminLoginRequest 可选 tenantCode——
+     * 非空白 → 等价 {@code appLogin} 全语义（MEMBER grant 带 tenantId；租户校验 TENANT-0404/0423
+     * 与 app 端同构可见不掩蔽，spec §3.4 裁定）；空白 → 现平台路径不变（平台回归见
+     * {@link #adminLoginBlankTenantCodeStaysOnPlatformPath}）。凭据防枚举双分支（Review Focus 4）：
+     * 密码错误双分支同码同文案（恒时结构性继承自 {@code constantTimeVerified}，恰一次 bcrypt 计数
+     * 见 {@link #adminLoginBothCredentialBranchesRunExactlyOneBcryptComparison}）。本上下文无
+     * UserPermissionsQuery bean → authorities 空；业务权限码装配侧断言见
+     * IdentityServicePermissionsGrantTest。
+     */
+    @Test
+    void adminLoginWithTenantCodeDelegatesToAppLoginFullSemantics() {
+        tenants.register(tenant(TENANT_ACME, "split", "ENABLED"));
+        TenantTestSupport.runAs(TENANT_ACME, () -> userService.create("splitter", null, "Passw0rd123"));
+
+        // ① 带租户码 + 正确凭据 → MEMBER 形态（tenantId 非空；userType/tenantId 经 resolve grant 实证）
+        LoginResponse member = authService.adminLogin(
+                new AdminLoginRequest("splitter", "Passw0rd123", "split"));
+        assertThat(member.token()).isNotBlank();
+        assertThat(member.tenantId()).isEqualTo(TENANT_ACME);
+        Optional<StoredToken> resolved = tokenStore.resolve(member.token());
+        assertThat(resolved).isPresent();
+        assertThat(resolved.get().grant().userType()).isEqualTo(AuthService.USER_TYPE_MEMBER);
+        assertThat(resolved.get().grant().tenantId()).isEqualTo(TENANT_ACME);
+        assertThat(resolved.get().grant().userId()).isEqualTo(member.userId());
+
+        // ② 同请求密码错误 → IDENT-0401，与平台分支同码同文案（防枚举双分支）
+        BusinessException wrongPassword = catchAdminLogin("split", "splitter", "WrongPass1x");
+        BusinessException platformWrongPassword = catchAdminLogin(null, "admin", "wrong-pass");
+        assertThat(wrongPassword.errorCode()).isEqualTo(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
+        assertThat(wrongPassword.errorCode().code()).isEqualTo("IDENT-0401");
+        assertThat(wrongPassword.httpStatus()).isNull(); // 默认 200——由统一 Result 体承载错误码
+        assertThat(wrongPassword.getMessage()).isEqualTo(platformWrongPassword.getMessage())
+                .isEqualTo("用户名或密码错误");
+
+        // ③ 未知租户码 → TENANT-0404（404，与 app 端同构）；停用租户 → TENANT-0423（可见不掩蔽）
+        tenants.register(tenant("t-split-stop", "split-stop", "DISABLED"));
+        BusinessException unknownTenant = catchAdminLogin("ghost", "splitter", "Passw0rd123");
+        assertThat(unknownTenant.errorCode()).isEqualTo(TenantErrorCodes.TENANT_NOT_FOUND);
+        assertThat(unknownTenant.errorCode().code()).isEqualTo("TENANT-0404");
+        assertThat(unknownTenant.httpStatus()).isEqualTo(404);
+        assertThat(unknownTenant.getMessage()).contains("ghost");
+        BusinessException disabledTenant = catchAdminLogin("split-stop", "splitter", "Passw0rd123");
+        assertThat(disabledTenant.errorCode()).isEqualTo(TenantErrorCodes.TENANT_DISABLED);
+        assertThat(disabledTenant.errorCode().code()).isEqualTo("TENANT-0423");
+        assertThat(disabledTenant.getMessage()).contains("租户已停用");
+    }
+
+    /**
+     * ④ 空 tenantCode 回归平台路径（Task 2）：null/空串/纯空白一律平台分支——PLATFORM token、
+     * grant.tenantId=null、authorities 恰 [PLATFORM]（既有平台语义零改动）。
+     */
+    @Test
+    void adminLoginBlankTenantCodeStaysOnPlatformPath() {
+        for (AdminLoginRequest request : new AdminLoginRequest[]{
+                new AdminLoginRequest("admin", "admin123", null),
+                new AdminLoginRequest("admin", "admin123", ""),
+                new AdminLoginRequest("admin", "admin123", "   ")}) {
+            LoginResponse response = authService.adminLogin(request);
+            assertThat(response.tenantId()).isNull();
+            Optional<StoredToken> resolved = tokenStore.resolve(response.token());
+            assertThat(resolved).isPresent();
+            assertThat(resolved.get().grant().userType()).isEqualTo(AuthService.USER_TYPE_PLATFORM);
+            assertThat(resolved.get().grant().authorities())
+                    .containsExactly(AuthorizationConstants.PLATFORM_AUTHORITY);
+        }
+    }
+
+    /**
+     * Review Focus 4（登录分流恒时）：租户/平台两凭据分支的密码错与成功路径<b>各恰一次</b>等代价
+     * bcrypt——分流为一行委托，不新增比较路径（防以响应时间跨分支枚举）。
+     */
+    @Test
+    void adminLoginBothCredentialBranchesRunExactlyOneBcryptComparison() {
+        tenants.register(tenant(TENANT_ACME, "timing-split", "ENABLED"));
+        TenantTestSupport.runAs(TENANT_ACME, () -> userService.create("timing-admin", null, "Passw0rd123"));
+
+        // 租户分支：密码错 / 成功 各恰一次
+        hasher.resetMatchesCount();
+        catchAdminLogin("timing-split", "timing-admin", "WrongPass1x");
+        assertThat(hasher.resetMatchesCount()).isEqualTo(1);
+        hasher.resetMatchesCount();
+        assertThat(authService.adminLogin(
+                new AdminLoginRequest("timing-admin", "Passw0rd123", "timing-split")).userId())
+                .isNotBlank();
+        assertThat(hasher.resetMatchesCount()).isEqualTo(1);
+
+        // 平台分支：密码错 / 成功 各恰一次
+        hasher.resetMatchesCount();
+        catchAdminLogin(null, "admin", "wrong-pass");
+        assertThat(hasher.resetMatchesCount()).isEqualTo(1);
+        hasher.resetMatchesCount();
+        assertThat(authService.adminLogin(new AdminLoginRequest("admin", "admin123", null)).userId())
+                .isNotBlank();
+        assertThat(hasher.resetMatchesCount()).isEqualTo(1);
     }
 
     /**
@@ -276,8 +373,8 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
      */
     @Test
     void adminChangePasswordRotatesCredentialAndRevokesAllAdminTokens() {
-        LoginResponse first = authService.adminLogin(new AdminLoginRequest("admin", "admin123"));
-        LoginResponse second = authService.adminLogin(new AdminLoginRequest("admin", "admin123"));
+        LoginResponse first = authService.adminLogin(new AdminLoginRequest("admin", "admin123", null));
+        LoginResponse second = authService.adminLogin(new AdminLoginRequest("admin", "admin123", null));
         assertThat(tokenStore.resolve(first.token())).isPresent();
         assertThat(tokenStore.resolve(second.token())).isPresent();
 
@@ -309,9 +406,9 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
         assertThat(tokenStore.resolve(second.token())).isEmpty();
 
         // 旧口令再登失败、新口令成功
-        assertThat(catchAdminLogin("admin", "admin123").errorCode())
+        assertThat(catchAdminLogin(null, "admin", "admin123").errorCode())
                 .isEqualTo(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
-        reLogin = authService.adminLogin(new AdminLoginRequest("admin", "NewAdmin456x"));
+        reLogin = authService.adminLogin(new AdminLoginRequest("admin", "NewAdmin456x", null));
         assertThat(tokenStore.resolve(reLogin.token())).isPresent();
 
         // 恢复种子口令（其余用例按 admin/admin123 登录——基线无关序）
@@ -321,7 +418,7 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
         } finally {
             SecurityContextHolder.clearContext();
         }
-        assertThat(authService.adminLogin(new AdminLoginRequest("admin", "admin123")).token()).isNotBlank();
+        assertThat(authService.adminLogin(new AdminLoginRequest("admin", "admin123", null)).token()).isNotBlank();
     }
 
     @Test
@@ -547,9 +644,9 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
-    private BusinessException catchAdminLogin(String username, String password) {
+    private BusinessException catchAdminLogin(String tenantCode, String username, String password) {
         try {
-            authService.adminLogin(new AdminLoginRequest(username, password));
+            authService.adminLogin(new AdminLoginRequest(username, password, tenantCode));
             throw new AssertionError("expected BusinessException");
         } catch (BusinessException ex) {
             return ex;
