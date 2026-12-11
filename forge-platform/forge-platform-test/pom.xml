@@ -34,6 +34,11 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-testcontainers</artifactId>
     </dependency>
+    <!-- AbstractIntegrationTest 统一 @DirtiesContext 生命周期策略；主类注解须对下游 test 编译可见 -->
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-test</artifactId>
+    </dependency>
     <!-- Boot 4 模块化：容器 ConnectionDetailsFactory 随技术工件分布（jar 实证 4.1.2）：
          JdbcContainerConnectionDetailsFactory 在 spring-boot-jdbc、RedisContainerConnectionDetailsFactory
          在 spring-boot-data-redis（4.1.2 BOM 无 spring-boot-redis 之名）。基类两容器均带

@@ -22,7 +22,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.ResponseErrorHandler;
@@ -46,13 +45,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(classes = ForgeDemoApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-// 上下文生命周期对齐容器生命周期（T17 实证修复）：本类与 DemoFlowIntegrationTest 的
-// Spring 上下文 cache key 完全相同（同 classes+profile，DemoAuthFlow 因 ProbeConfig 独特），
-// 而 AbstractIntegrationTest 的类级 @Container 在先跑类结束时销毁——后跑类（字母序本类
-// 之后是 DemoFlow）复用缓存上下文即连已停容器（Hikari 死连接 → login 500 / health 503，
-// 全量 verify 下确定性复现）。@DirtiesContext 令本类结束即弃上下文，后续同类重键测试
-// 自建上下文+新容器。
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DemoExchangeFlowIntegrationTest extends AbstractIntegrationTest {
 
     private static final Duration AWAIT = Duration.ofSeconds(15);
