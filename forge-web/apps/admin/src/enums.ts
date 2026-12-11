@@ -12,3 +12,29 @@ import type { ExchangeTaskStatus } from '@forge/web-shared';
  */
 export const TERMINAL_EXCHANGE_TASK_STATUSES: ReadonlySet<ExchangeTaskStatus> =
   new Set<ExchangeTaskStatus>(['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'CANCELED']);
+
+/** Element Plus tag 的 type 字面量子集（本域状态 tag 用到的四色）。 */
+export type ExchangeTaskTagType = 'success' | 'danger' | 'info' | 'warning';
+
+/**
+ * 引入引出任务状态 → 状态 tag 颜色分组（TaskProgressDialog 状态 tag）：
+ * 进行中 warning；SUCCESS/PARTIAL_SUCCESS success；FAILED danger；CANCELED info。
+ */
+export const EXCHANGE_TASK_STATUS_TAG_TYPES: Record<ExchangeTaskStatus, ExchangeTaskTagType> = {
+  PENDING: 'warning',
+  RUNNING: 'warning',
+  SUCCESS: 'success',
+  PARTIAL_SUCCESS: 'success',
+  FAILED: 'danger',
+  CANCELED: 'info',
+};
+
+/** 引入引出任务状态 → 中文文案（状态 tag 显示文本）。 */
+export const EXCHANGE_TASK_STATUS_LABELS: Record<ExchangeTaskStatus, string> = {
+  PENDING: '排队中',
+  RUNNING: '进行中',
+  SUCCESS: '成功',
+  PARTIAL_SUCCESS: '部分成功',
+  FAILED: '失败',
+  CANCELED: '已取消',
+};
