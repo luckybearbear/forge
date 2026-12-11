@@ -129,27 +129,36 @@ class SecurityStarterIntegrationTest extends AbstractIntegrationTest {
     }
 
     /**
-     * /admin-api/** 平台门槛（Task 6 评审 Important-2）：MEMBER token（无 PLATFORM authority）→
-     * 403 FORGE-0403；PLATFORM token（identity adminLogin grant 形态）→ 200。login 例外路径
-     * （/admin-api/auth/login 在 permitAll 默认项、先于门槛匹配）不回归——见下方直连断言。
+     * /admin-api/** 链门槛放宽为 authenticated（tenant-admin-console-identity spec §3.1，修订
+     * Task 6 评审 Important-2 的 hasAuthority("PLATFORM") 历史裁定）：MEMBER token（业务
+     * authorities，无 PLATFORM）→ 200；PLATFORM token（identity adminLogin grant 形态）→ 200；
+     * 无 token → 401 FORGE-0401。平台面收敛不再由链承担——各平台控制器显式
+     * {@code @PreAuthorize} 加固 + demo 全装配 classpath 的架构钉子测试防漏
+     * （AdminControllerAuthorityPinTest）。login 例外路径（/admin-api/auth/login 在 permitAll
+     * 默认项、先于门槛匹配）不回归——匿名非 403。
      */
     @Test
-    void adminApiRequiresPlatformAuthority() {
-        // MEMBER（有业务 authority 但无 PLATFORM）→ 403 统一体
+    void adminApiRequiresAuthentication() {
+        // MEMBER（业务 authority、无 PLATFORM）→ 200：链只设认证门槛，租户身份可达 admin 面
         StoredToken member = tokenStore.create(memberGrant("u-admin-1", "t-7"), Duration.ofHours(8));
-        ResponseEntity<String> rejected = rest.exchange(url("/admin-api/probe/dict"),
+        ResponseEntity<String> memberAllowed = rest.exchange(url("/admin-api/probe/dict"),
                 org.springframework.http.HttpMethod.GET,
                 new HttpEntity<>(bearer(member.token())), String.class);
-        assertThat(rejected.getStatusCode().value()).isEqualTo(403);
-        assertThat(rejected.getBody()).contains("FORGE-0403");
+        assertThat(memberAllowed.getStatusCode().value()).isEqualTo(200);
+        assertThat(memberAllowed.getBody()).contains("admin-ok");
 
-        // PLATFORM（adminLogin grant 形态：authorities=[PLATFORM]）→ 200
+        // PLATFORM（adminLogin grant 形态：authorities=[PLATFORM]）→ 200（回归不破）
         StoredToken platform = tokenStore.create(platformGrant("u-admin-2"), Duration.ofHours(8));
-        ResponseEntity<String> allowed = rest.exchange(url("/admin-api/probe/dict"),
+        ResponseEntity<String> platformAllowed = rest.exchange(url("/admin-api/probe/dict"),
                 org.springframework.http.HttpMethod.GET,
                 new HttpEntity<>(bearer(platform.token())), String.class);
-        assertThat(allowed.getStatusCode().value()).isEqualTo(200);
-        assertThat(allowed.getBody()).contains("admin-ok");
+        assertThat(platformAllowed.getStatusCode().value()).isEqualTo(200);
+        assertThat(platformAllowed.getBody()).contains("admin-ok");
+
+        // 无 token → 401 统一体（authenticated 门禁语义保留）
+        ResponseEntity<String> anonymous = rest.getForEntity(url("/admin-api/probe/dict"), String.class);
+        assertThat(anonymous.getStatusCode().value()).isEqualTo(401);
+        assertThat(anonymous.getBody()).contains("FORGE-0401");
 
         // 登录例外不受门槛影响（permitAll 先匹配）：未认证也非 403（permit-all 下 401/404 皆可，此处
         // 只断言不落 403——路径无控制器时 401 语义由链前段决定，403 才说明门槛误吞）

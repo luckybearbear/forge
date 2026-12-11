@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -21,8 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
  * /admin-api/tenants/{id}（GET/PUT/DELETE）、/admin-api/tenants?code=、
  * /admin-api/tenants/{id}/disable|enable。
  *
+ * <p><b>类级 {@code @PreAuthorize("hasAuthority('PLATFORM')")} 平台面显式加固
+ * （tenant-admin-console-identity spec §3.2）</b>：admin-api 链门槛已放宽为 authenticated，
+ * 平台全局表的守卫由本注解显式承担（MEMBER token → 403 FORGE-0403）；漏挂/双声明由 demo
+ * 架构钉子测试（AdminControllerAuthorityPinTest）拦。
+ *
  * <p>控制器保持薄层：参数校验 + Result 包装，业务语义（含错误码/事件）全在 {@link TenantService}。
  */
+@PreAuthorize("hasAuthority('PLATFORM')")
 @RestController
 @RequestMapping("/tenants")
 public class TenantAdminController {

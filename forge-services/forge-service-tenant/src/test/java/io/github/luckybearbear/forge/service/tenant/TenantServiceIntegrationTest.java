@@ -6,6 +6,9 @@ import io.github.luckybearbear.forge.contract.tenant.TenantDTO;
 import io.github.luckybearbear.forge.contract.tenant.TenantErrorCodes;
 import io.github.luckybearbear.forge.contract.tenant.TenantQueryService;
 import io.github.luckybearbear.forge.platform.core.BusinessException;
+import io.github.luckybearbear.forge.platform.security.token.StoredToken;
+import io.github.luckybearbear.forge.platform.security.token.TokenGrant;
+import io.github.luckybearbear.forge.platform.security.token.TokenStore;
 import io.github.luckybearbear.forge.platform.test.AbstractIntegrationTest;
 import io.github.luckybearbear.forge.platform.test.TenantTestSupport;
 import io.github.luckybearbear.forge.service.tenant.app.TenantPackageService;
@@ -17,6 +20,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,21 +28,33 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResponseErrorHandler;
+import org.springframework.web.client.RestTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * service-tenant 范式样板集成测试（真实 PG 容器）：create→findByCode/Id、重复编码 TENANT-0409、
- * disable→状态+TenantDisabled 事件、幂等停用/重新启用、**全局表不适用租户判别式与平台写守护**、
- * 契约 TenantQueryService bean 暴露、套餐 CRUD 与软删除后编码复用。
+ * service-tenant 范式样板集成测试（真实 PG/Redis 容器）：create→findByCode/Id、重复编码
+ * TENANT-0409、disable→状态+TenantDisabled 事件、幂等停用/重新启用、**全局表不适用租户判别式
+ * 与平台写守护**、契约 TenantQueryService bean 暴露、套餐 CRUD 与软删除后编码复用。
+ *
+ * <p>webEnvironment RANDOM_PORT（tenant-admin-console-identity Task 1 Step 4）：平台 403 断言
+ * 须走真实安全链（security-starter 测试类路径装配 SecurityFilterChain + 方法安全）——MEMBER
+ * token 打 /admin-api/tenants → 403 FORGE-0403（类级 {@code @PreAuthorize("hasAuthority('PLATFORM')")}
+ * 生效，链放宽 authenticated 后的收敛实证）；其余用例仍直调服务层，不受影响。
  *
  * <p>事件断言：服务 jar 无监听者（PublishedEvents 是 modulith-test 的设施）——测试配置类内
  * 注册普通 @EventListener bean 同步捕获（事件经 ApplicationEventPublisher 于业务事务内发布）。
  * recorder 为全类共享（同一 Spring 上下文），事件计数断言一律按 tenant code/id 过滤。
  */
 @SpringBootTest(classes = TenantServiceIntegrationTest.TestApp.class,
-        webEnvironment = SpringBootTest.WebEnvironment.NONE)
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TenantServiceAutoConfiguration.class)
 class TenantServiceIntegrationTest extends AbstractIntegrationTest {
 
@@ -72,6 +88,34 @@ class TenantServiceIntegrationTest extends AbstractIntegrationTest {
     @Autowired TenantQueryService tenantQueryService; // 契约 bean（模块根包 TenantQueryServiceImpl）
     @Autowired TenantRepository tenantRepository;
     @Autowired EventRecorder recorder;
+    @Autowired TokenStore tokenStore; // security-starter 测试类路径 → RedisTokenStore（REDIS 容器 @ServiceConnection）
+
+    /** Boot 4 无 TestRestTemplate：裸 RestTemplate + 透传 handler（不抛 4xx/5xx），沿用 starter 集成测试既有模式。 */
+    RestTemplate rest = noThrowRestTemplate();
+
+    private static RestTemplate noThrowRestTemplate() {
+        RestTemplate restTemplate = new RestTemplate();
+        restTemplate.setErrorHandler(new ResponseErrorHandler() {
+            @Override
+            public boolean hasError(ClientHttpResponse response) {
+                return false;
+            }
+        });
+        return restTemplate;
+    }
+
+    private String url(String path) {
+        return "http://localhost:" + port + path;
+    }
+
+    private static HttpHeaders bearer(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        return headers;
+    }
+
+    @org.springframework.boot.test.web.server.LocalServerPort
+    int port;
 
     private List<TenantCreated> createdEvents(String code) {
         return recorder.created.stream().filter(e -> e.code().equals(code)).toList();
@@ -277,5 +321,23 @@ class TenantServiceIntegrationTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> tenantPackageService.findByCodeRequired("no-such-pkg"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("no-such-pkg");
+    }
+
+    /**
+     * 平台 403 断言（tenant-admin-console-identity Task 1 Step 4）：admin-api 链门槛放宽为
+     * authenticated 后，MEMBER token（业务 authorities、无 PLATFORM）打 /admin-api/tenants——
+     * 类级 {@code @PreAuthorize("hasAuthority('PLATFORM')")} 生效 → 403 FORGE-0403。
+     * 真实链 + 方法安全（security-starter 测试类路径），收敛不靠钉子单证（与 demo 钉子扫描双保险）。
+     */
+    @Test
+    void memberTokenGets403OnPlatformTenantEndpoints() {
+        StoredToken member = tokenStore.create(
+                new TokenGrant("u-member-pin", "t-pin", "MEMBER", Set.of("mold:list")), Duration.ofHours(8));
+
+        ResponseEntity<String> response = rest.exchange(url("/admin-api/tenants"),
+                HttpMethod.GET, new HttpEntity<>(bearer(member.token())), String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(403);
+        assertThat(response.getBody()).contains("FORGE-0403");
     }
 }

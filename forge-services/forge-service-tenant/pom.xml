@@ -22,5 +22,10 @@
     <!-- tests -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-test</artifactId><scope>test</scope></dependency>
+    <!-- 平台 403 断言（tenant-admin-console-identity Task 1 Step 4）：集成测试升级 RANDOM_PORT
+         走真实安全链（TokenAuthFilter/RedisTokenStore + 方法安全），MEMBER token 打
+         /admin-api/tenants → 403（类级 @PreAuthorize("hasAuthority('PLATFORM')") 生效）。
+         仅测试类路径，生产依赖不引入 -->
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-security-starter</artifactId><scope>test</scope></dependency>
   </dependencies>
 </project>

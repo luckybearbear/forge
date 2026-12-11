@@ -78,11 +78,15 @@ public class ForgeSecurityAutoConfiguration {
          * （其之前）时 finally 清理发生在 ETF 处理完异常之后，401（entryPoint，含匿名）与
          * 403（已认证越权）语义恢复正确。
          *
-         * <p><b>/admin-api/** 平台门槛（Task 6 评审 Important-2）</b>：置于 permit-all 之后、
-         * anyRequest 之前（首个匹配胜——{@code /admin-api/auth/login} 已在 permitAll 默认项，不受影响）。
-         * MEMBER token（无 PLATFORM authority）访问 admin 面 → 403 FORGE-0403；admin 端登录 grant 由
-         * service-identity 携带 {@code PLATFORM} authority。需要放开时：自定义 SecurityFilterChain 整体
-         * 替换（@ConditionalOnMissingBean 让位语义）。
+         * <p><b>/admin-api/** 认证门槛（tenant-admin-console-identity spec §3.1，修订 web-foundation
+         * Task 6 评审 Important-2 的 {@code hasAuthority("PLATFORM")} 历史裁定）</b>：置于 permit-all
+         * 之后、anyRequest 之前（首个匹配胜——{@code /admin-api/auth/login} 已在 permitAll 默认项，
+         * 不受影响）。链面只设 authenticated：租户 MEMBER token（业务 authorities）可达 admin 面
+         * （租户身份进管理台）；平台面收敛改由控制器显式注解承担——平台控制器类级
+         * {@code @PreAuthorize("hasAuthority('PLATFORM')")} 加固 + demo 全装配 classpath 的架构钉子
+         * 测试（AdminControllerAuthorityPinTest）防漏：新平台控制器漏挂注解 / 类级+方法级双声明
+         * （方法安全 override 语义下方法级覆盖类级，非 AND）即测试红。需要收紧时：自定义
+         * SecurityFilterChain 整体替换（@ConditionalOnMissingBean 让位语义）。
          */
         @Bean
         @ConditionalOnMissingBean(SecurityFilterChain.class)
@@ -94,9 +98,7 @@ public class ForgeSecurityAutoConfiguration {
                             session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                     .authorizeHttpRequests(authorize -> {
                         properties.permitAll().forEach(path -> authorize.requestMatchers(path).permitAll());
-                        // DSL 字面量无法引用常量：与 contract-authorization 的
-                        // AuthorizationConstants.PLATFORM_AUTHORITY（单源）同值同规则
-                        authorize.requestMatchers("/admin-api/**").hasAuthority("PLATFORM");
+                        authorize.requestMatchers("/admin-api/**").authenticated();
                         authorize.anyRequest().authenticated();
                     })
                     .exceptionHandling(handling -> handling

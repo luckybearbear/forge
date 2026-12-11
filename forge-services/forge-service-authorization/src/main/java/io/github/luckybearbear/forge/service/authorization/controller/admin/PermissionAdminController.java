@@ -13,20 +13,24 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 权限点字典接口（双端前缀自动前插 /admin-api）：/admin-api/permissions CRUD + 字典树。
  * auth_permission 为全局表——平台管理员（PLATFORM token，grant 无租户）直查直写。
  *
- * <p>无 @PreAuthorize：admin 端平台 token 恒空权限集（grant 语义），门禁是"认证即平台侧"
- * （SecurityFilterChain authenticated）；租户侧 role:manage 门禁在 /app-api 面。
+ * <p><b>类级 {@code @PreAuthorize("hasAuthority('PLATFORM')")} 平台面显式加固
+ * （tenant-admin-console-identity spec §3.2，修订本段"无 @PreAuthorize"的旧口径）</b>：
+ * admin-api 链门槛已放宽为 authenticated，全局字典表的守卫由本注解显式承担；漏挂/双声明由
+ * demo 架构钉子测试拦。租户侧 role:manage 门禁在 /app-api 面。
  * 控制器薄层：业务语义全在 {@link PermissionService}。
  *
  * <p><b>GET 列表默认树形</b>（菜单切片 Task 1）：返回 {@code tree()} 全量字典树（含
  * BUTTON/API 与空 DIR——字典管理视角），节点即 {@link MenuNodeDTO}（与 /menus 可见菜单树
  * 同构）。可见性过滤树（MENU/DIR）在租户侧 GET /app-api/auth/menus（identity 经契约消费）。
  */
+@PreAuthorize("hasAuthority('PLATFORM')")
 @RestController
 @RequestMapping("/permissions")
 public class PermissionAdminController {
