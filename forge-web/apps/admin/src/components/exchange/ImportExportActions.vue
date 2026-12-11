@@ -18,6 +18,8 @@ import { useUserStore } from '@/store/user';
  * PLATFORM 主体按 checkPermission 超级语义恒可见（租户身份进管理台后复用）。
  *
  * 事件 `imported(task)` 承载"任务已创建"（导入确认/导出发起两条路径同事件，命名沿用计划）。
+ * 导入/导出两条创建路径均在组件内开 TaskProgressDialog 承接进度（spec §3 流向：导出点击→
+ * 直接建任务→TaskProgressDialog；Task 6 评审 Important 1 补齐导出承接）。
  *
  * 现状提示：admin 面 `/admin-api/exchange/**` 端点随"租户身份进管理台"裁定裁缓 v2，尚不存在——
  * 本组件是组件资产（单测 mock API 层），不应挂到菜单/路由上。
@@ -63,9 +65,12 @@ async function handleTemplate(): Promise<void> {
   }
 }
 
+/** 导出发起 → 同导入路径开进度弹窗承接（spec §3 流向：导出点击→直接建任务→TaskProgressDialog）。 */
 async function handleExport(): Promise<void> {
   try {
     const task = await createExport(props.modelKey);
+    progressTask.value = task;
+    progressVisible.value = true;
     emit('imported', task);
   } catch {
     /* 失败 toast 由 shared 拦截器统一弹（模型未注册等业务码不按码分支） */

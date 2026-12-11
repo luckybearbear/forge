@@ -161,14 +161,20 @@ describe('ImportExportActions（按钮组：逐按钮双码与 + 三动作）', 
     expect(saveDownload).toHaveBeenCalledWith('/exchange/models/mold/template');
   });
 
-  it('导出钮点击 → createExport(modelKey) 被调且 emit imported(task)', async () => {
+  it('导出钮点击 → createExport(modelKey) 被调、emit imported(task) 且自动开进度弹窗起轮询', async () => {
     mountActions(ALL);
     const task = taskOf('t-export', 'PENDING');
     vi.mocked(createExport).mockResolvedValue(task);
+    vi.mocked(getTask).mockResolvedValue(task);
     await clickButton('导出');
     await vi.waitFor(() => expect(wrapper!.emitted('imported')).toBeTruthy());
     expect(createExport).toHaveBeenCalledWith('mold');
     expect(wrapper!.emitted('imported')![0]).toEqual([task]);
+
+    const progress = wrapper!.findComponent(TaskProgressDialog);
+    expect(progress.exists()).toBe(true); // 导出路径同 spec §3 流向：直接建任务 → TaskProgressDialog
+    expect(progress.props('initial')).toEqual(task);
+    expect(getTask).toHaveBeenCalledWith('t-export'); // 进度弹窗打开即起轮询
   });
 
   it('导入钮点击 → 开 ImportDialog；created → 关导入弹窗、开进度弹窗并 emit imported', async () => {
