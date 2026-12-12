@@ -42,7 +42,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * api_access_log、未预期异常入 api_error_log；⑧ Modulith 边界保持绿（ModulithBoundaryTest，
  * 本类不重复）；⑨ org 面类级 org:manage 门禁（mold-viewer 调 /app-api/org-units/tree 403，
  * mold-admin 200 对照——org 三控制器门禁的 HTTP 级实证）；⑩ ADMIN token /menus 全量菜单树
- * （菜单切片 Task 1——seeder 的字典全量授权差集机制对新菜单码自动生效）。
+ * （菜单切片 Task 1——seeder 的字典全量授权差集机制对新菜单码自动生效）；⑪ 双身份全栈集成验收
+ * （tenant-admin-console-identity Task 5 阶段一完成门——{@link #tenantIdentityEntersAdminConsole()}、
+ * {@link #unauthorizedMemberSeesEmptyMenuTree()}、{@link #memberSelfPasswordChangeRevokesOldTokens()}）。
  *
  * <p><b>场景 5 的快照语义（本测试组要演示的边界）</b>：权限在<b>登录时</b>进 TokenGrant
  * 快照——改角色授权后旧 token 不含新权限（继续 403）；重新登录经 UserPermissionsQuery 重新
@@ -307,6 +309,134 @@ class DemoAuthFlowIntegrationTest extends AbstractIntegrationTest {
         });
     }
 
+    // ---- 场景 11（tenant-admin-console-identity Task 5）：双身份全栈集成验收 ----
+
+    /**
+     * 断言①②③④⑤（真实 HTTP 链）：带 tenantCode 经 <b>/admin-api/auth/login</b> 登录租户管理员
+     * → MEMBER token（LoginResponse.tenantId 非空）→ /me 双身份形态（MEMBER + tenantId + 业务
+     * authorities + username 查表回填）→ /menus 只含授权 MENU → MEMBER token 打平台面
+     * /admin-api/tenants 403（类级 {@code hasAuthority('PLATFORM')} 加固——链门槛已放宽为
+     * authenticated，平台全局表守卫由注解显式承担）→ 平台管理员原路径（不带 tenantCode）回归
+     * /me PLATFORM 形态 + 菜单含平台页。
+     *
+     * <p><b>/menus 断言口径（用户裁定 A，2026-12-12）</b>：原计划③「不含 {@code tenant:manage}」
+     * 是对 demo 种子授权面的错误假设（计划缺陷非行为冲突）——ADMIN 角色经
+     * TenantInitializationService 字典全量授权差集天然含该 MENU 码（场景 ⑩ 同口径已实证），
+     * 对租户管理员可见本属应有语义。落地口径：正断言 contains 授权面 MENU 集
+     * （dashboard/sys-dir/tenant:manage/role:manage）+ 负断言不含非 MENU 型授权码
+     * （BUTTON/API 永不进可见树，visibleMenus 既有语义）；「未授权即不可见」负例由
+     * {@link #unauthorizedMemberSeesEmptyMenuTree()} 闭环。
+     */
+    @Test
+    void tenantIdentityEntersAdminConsole() {
+        // ① 带 tenantCode 经 admin-api 登录租户管理员 → MEMBER token
+        String memberBody = adminLoginBody("t-mfg", "mfg-admin", "Admin@123");
+        String memberToken = JsonPath.read(memberBody, "$.data.token");
+        assertThat((String) JsonPath.read(memberBody, "$.data.tenantId")).isNotBlank();
+
+        // ② /me 双身份形态：MEMBER + tenantId + 业务 authorities + username 查表回填
+        ResponseEntity<String> me = rest.exchange(url("/admin-api/auth/me"), HttpMethod.GET,
+                bearer(memberToken), String.class);
+        assertThat(me.getStatusCode().value()).isEqualTo(200);
+        assertThat((String) JsonPath.read(me.getBody(), "$.data.userType")).isEqualTo("MEMBER");
+        assertThat((String) JsonPath.read(me.getBody(), "$.data.tenantId"))
+                .isEqualTo(JsonPath.read(memberBody, "$.data.tenantId"));
+        assertThat((String) JsonPath.read(me.getBody(), "$.data.userId"))
+                .isEqualTo(JsonPath.read(memberBody, "$.data.userId"));
+        assertThat((String) JsonPath.read(me.getBody(), "$.data.username")).isEqualTo("mfg-admin");
+        List<String> authorities = JsonPath.read(me.getBody(), "$.data.authorities[*]");
+        assertThat(authorities).contains("mold:read", "mold:create");
+
+        // ③ /menus 只含授权 MENU：授权面 MENU 集可见（字典全量授权），非 MENU 型授权码不进树
+        ResponseEntity<String> menus = rest.exchange(url("/admin-api/auth/menus"), HttpMethod.GET,
+                bearer(memberToken), String.class);
+        assertThat(menus.getStatusCode().value()).isEqualTo(200);
+        assertThat((String) JsonPath.read(menus.getBody(), "$.code")).isEqualTo("OK");
+        List<String> menuCodes = JsonPath.read(menus.getBody(), "$..code");
+        assertThat(menuCodes).contains("dashboard", "sys-dir", "tenant:manage", "role:manage");
+        assertThat(menuCodes).doesNotContain("mold:create", "mold:read", "user:manage", "org:manage");
+
+        // ④ MEMBER token 打平台面 /admin-api/tenants → 403（类级 PLATFORM 加固生效）
+        ResponseEntity<String> denied = rest.exchange(url("/admin-api/tenants"), HttpMethod.GET,
+                bearer(memberToken), String.class);
+        assertThat(denied.getStatusCode().value()).isEqualTo(403);
+        assertThat((String) JsonPath.read(denied.getBody(), "$.code")).isEqualTo("FORGE-0403");
+
+        // ⑤ 平台管理员原路径（无 tenantCode）回归：PLATFORM + username + 菜单含平台页
+        String platformBody = adminLoginBody(null, "admin", "admin123");
+        String platformToken = JsonPath.read(platformBody, "$.data.token");
+        assertThat((Object) JsonPath.read(platformBody, "$.data.tenantId")).isNull();
+        ResponseEntity<String> platformMe = rest.exchange(url("/admin-api/auth/me"), HttpMethod.GET,
+                bearer(platformToken), String.class);
+        assertThat(platformMe.getStatusCode().value()).isEqualTo(200);
+        assertThat((String) JsonPath.read(platformMe.getBody(), "$.data.userType")).isEqualTo("PLATFORM");
+        assertThat((String) JsonPath.read(platformMe.getBody(), "$.data.username")).isEqualTo("admin");
+        List<String> platformAuthorities = JsonPath.read(platformMe.getBody(), "$.data.authorities[*]");
+        assertThat(platformAuthorities).contains("PLATFORM");
+        ResponseEntity<String> platformMenus = rest.exchange(url("/admin-api/auth/menus"), HttpMethod.GET,
+                bearer(platformToken), String.class);
+        assertThat(platformMenus.getStatusCode().value()).isEqualTo(200);
+        List<String> platformMenuCodes = JsonPath.read(platformMenus.getBody(), "$..code");
+        assertThat(platformMenuCodes).contains("sys-dir", "tenant:manage", "role:manage");
+    }
+
+    /**
+     * 断言③负例（用户裁定 A 口径第 3 条）：mold-viewer（VIEWER 角色，仅 mold:read——API 型）
+     * 经 admin-api 登录后 /menus 为<b>空树</b>——API 码不进可见树、未授权 MENU 不可见，
+     * 「MEMBER 只见授权菜单」的未授权侧闭环。
+     */
+    @Test
+    void unauthorizedMemberSeesEmptyMenuTree() {
+        String viewerToken = adminLogin("t-mold", "mold-viewer", "Viewer@123");
+        ResponseEntity<String> menus = rest.exchange(url("/admin-api/auth/menus"), HttpMethod.GET,
+                bearer(viewerToken), String.class);
+        assertThat(menus.getStatusCode().value()).isEqualTo(200);
+        assertThat((String) JsonPath.read(menus.getBody(), "$.code")).isEqualTo("OK");
+        List<Object> nodes = JsonPath.read(menus.getBody(), "$.data");
+        assertThat(nodes).as("未授权 MEMBER 的可见菜单树").isEmpty();
+    }
+
+    /**
+     * 断言⑥（MEMBER 自助改密——app 端只有管理式 PUT /users/{id}/password，此为新增自助通道）：
+     * PUT /admin-api/auth/password → 200 且发布 UserPasswordChanged → 既有监听器同步
+     * revokeByUserId——改密返回时旧 token 已 401（重登语义）。用 mold-viewer 而非 mfg-admin：
+     * 改密是污染性写（mfg-admin/Admin@123 被大量场景依赖），finally 恢复 Viewer@123 基线
+     * （恢复路径本身走改密新通道：新密码重登 → 改回 → 旧口令重登验证基线复原；场景 5 同款
+     * 「恢复失败仅在主体断言已通过时报错」纪律）。
+     */
+    @Test
+    void memberSelfPasswordChangeRevokesOldTokens() {
+        String oldToken = adminLogin("t-mold", "mold-viewer", "Viewer@123");
+        boolean changed = false;
+        boolean bodyCompleted = false;
+        try {
+            ResponseEntity<String> change = rest.exchange(url("/admin-api/auth/password"), HttpMethod.PUT,
+                    json("""
+                            {"oldPassword":"Viewer@123","newPassword":"Viewer@456"}""", oldToken), String.class);
+            assertThat(change.getStatusCode().value()).isEqualTo(200);
+            assertThat((String) JsonPath.read(change.getBody(), "$.code")).isEqualTo("OK");
+            changed = true;
+
+            // 旧 token 已吊销（同步监听器——改密返回时即失效，重登语义）
+            ResponseEntity<String> staleMe = rest.exchange(url("/admin-api/auth/me"), HttpMethod.GET,
+                    bearer(oldToken), String.class);
+            assertThat(staleMe.getStatusCode().value()).isEqualTo(401);
+            assertThat((String) JsonPath.read(staleMe.getBody(), "$.code")).isEqualTo("FORGE-0401");
+            bodyCompleted = true;
+        } finally {
+            if (changed) {
+                String freshToken = adminLogin("t-mold", "mold-viewer", "Viewer@456");
+                ResponseEntity<String> restore = rest.exchange(url("/admin-api/auth/password"), HttpMethod.PUT,
+                        json("""
+                                {"oldPassword":"Viewer@456","newPassword":"Viewer@123"}""", freshToken),
+                        String.class);
+                if (bodyCompleted && restore.getStatusCode().value() != 200) {
+                    throw new AssertionError("mold-viewer password baseline restore failed: " + restore.getBody());
+                }
+            }
+        }
+    }
+
     // ---- helpers ----
 
     private String url(String path) {
@@ -328,6 +458,26 @@ class DemoAuthFlowIntegrationTest extends AbstractIntegrationTest {
                 response.getBody()).isEqualTo(200);
         assertThat((String) JsonPath.read(response.getBody(), "$.code"))
                 .as("login %s/%s: %s", tenantCode, username, response.getBody()).isEqualTo("OK");
+        return response.getBody();
+    }
+
+    /** admin 端登录（场景 11）→ token：{@code tenantCode} 为 null 时请求体不含该键（平台路径）。 */
+    private String adminLogin(String tenantCode, String username, String password) {
+        return JsonPath.read(adminLoginBody(tenantCode, username, password), "$.data.token");
+    }
+
+    private String adminLoginBody(String tenantCode, String username, String password) {
+        String body = tenantCode == null
+                ? """
+                {"username":"%s","password":"%s"}""".formatted(username, password)
+                : """
+                {"username":"%s","password":"%s","tenantCode":"%s"}""".formatted(username, password, tenantCode);
+        ResponseEntity<String> response = rest.postForEntity(url("/admin-api/auth/login"),
+                json(body, null), String.class);
+        assertThat(response.getStatusCode().value())
+                .as("admin login %s/%s: %s", tenantCode, username, response.getBody()).isEqualTo(200);
+        assertThat((String) JsonPath.read(response.getBody(), "$.code"))
+                .as("admin login %s/%s: %s", tenantCode, username, response.getBody()).isEqualTo("OK");
         return response.getBody();
     }
 
