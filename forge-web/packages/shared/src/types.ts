@@ -11,10 +11,12 @@ export interface Result<T = unknown> {
   data: T;
 }
 
-/** admin 端登录请求（平台管理员，全局账号无租户维度）。 */
+/** admin 端登录请求（双身份入口）：`tenantCode` 非空 → 租户登录 MEMBER 全语义（后端复用 appLogin）；空/缺省 → 平台管理员路径。 */
 export interface LoginRequest {
   username: string;
   password: string;
+  /** 可选租户编码：页面组装时留空不上送该键（不发空串占位）。 */
+  tenantCode?: string;
 }
 
 /** 登录响应（双端同构）：token 为不透明凭据（Bearer）；admin 端 tenantId 为 null（平台 token）。 */

@@ -71,11 +71,12 @@ describe('Layout 账号显示名（me.username 贯通）', () => {
     wrapper.unmount();
   });
 
-  it('me 未装配（null）：回退 "-"', async () => {
+  it('me 未装配（null）：回退 "-"，userId 不外显', async () => {
     const wrapper = await mountLayout(null);
     const account = wrapper.find('.layout-account');
     expect(account.exists()).toBe(true);
     expect(account.text()).toContain('-');
+    expect(account.text()).not.toContain('u1');
     wrapper.unmount();
   });
 });

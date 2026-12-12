@@ -56,9 +56,9 @@ describe('登录页记住我（只存账号）', () => {
   }
 
   async function fillAndSubmit(remember: boolean): Promise<void> {
-    const inputs = wrapper.findAll('input');
-    await inputs[0].setValue('admin');
-    await inputs[1].setValue('Admin@123');
+    // 账号/密码按 autocomplete 属性寻址（Task 4 起表单首位是可选租户编码框，序号不稳）
+    await wrapper.find('input[autocomplete="username"]').setValue('admin');
+    await wrapper.find('input[autocomplete="current-password"]').setValue('Admin@123');
     const checkbox = wrapper.find('input[type="checkbox"]');
     if (remember !== (checkbox.element as HTMLInputElement).checked) {
       await checkbox.setValue(remember);
@@ -96,5 +96,75 @@ describe('登录页记住我（只存账号）', () => {
     await fillAndSubmit(true);
 
     expect(pushMock).toHaveBeenCalledWith('/dashboard');
+  });
+});
+
+/**
+ * 登录页可选租户编码（tenant-admin-console-identity Task 4）：双身份入口——租户管理员填
+ * 租户编码走 MEMBER 全语义（后端 /auth/login 分流），平台管理员留空走平台路径。
+ * 页面契约：填了 → payload 含 `tenantCode`；留空 → payload **不含该键**（非空串占位，
+ * 与后端 record null/空白=平台路径对齐）；可选字段无校验规则，缺省不阻塞提交。
+ */
+describe('登录页可选租户编码（双身份入口）', () => {
+  // 租户编码输入框按 placeholder 寻址（表单首个输入框，位于账号上方）
+  const tenantInput = () => wrapper.find('input[placeholder="租户编码（平台管理员留空）"]');
+  let wrapper: ReturnType<typeof mount>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    vi.mocked(login).mockReset();
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+  });
+
+  async function mountLogin(): Promise<void> {
+    wrapper = mount(Login, { global: { plugins: [ElementPlus] }, attachTo: document.body });
+    await nextTick();
+  }
+
+  async function fillCredentialsAndSubmit(): Promise<void> {
+    // 账号/密码按 autocomplete 属性寻址（不依赖表单输入框序号）
+    await wrapper.find('input[autocomplete="username"]').setValue('admin');
+    await wrapper.find('input[autocomplete="current-password"]').setValue('Admin@123');
+    await wrapper.find('button.login-submit').trigger('click');
+    await vi.waitFor(() => expect(login).toHaveBeenCalledTimes(1));
+  }
+
+  it('填租户编码提交：payload 含 tenantCode（MEMBER 全语义）', async () => {
+    vi.mocked(login).mockResolvedValue(loginResponse);
+    await mountLogin();
+
+    expect(tenantInput().exists()).toBe(true);
+    await tenantInput().setValue('t1');
+    await fillCredentialsAndSubmit();
+
+    expect(login).toHaveBeenCalledWith({ username: 'admin', password: 'Admin@123', tenantCode: 't1' });
+  });
+
+  it('租户编码留空提交：payload 不含 tenantCode 键（非空串占位）', async () => {
+    vi.mocked(login).mockResolvedValue(loginResponse);
+    await mountLogin();
+
+    expect(tenantInput().exists()).toBe(true);
+    // 留空（含输入后清空）都不随 payload 上送
+    await tenantInput().setValue('  ');
+    await fillCredentialsAndSubmit();
+
+    const payload = vi.mocked(login).mock.calls[0]?.[0];
+    expect(payload).toEqual({ username: 'admin', password: 'Admin@123' });
+    expect(payload).not.toHaveProperty('tenantCode');
+  });
+
+  it('可选字段缺省不阻塞表单校验：仅账号密码即可提交且无校验错误', async () => {
+    vi.mocked(login).mockResolvedValue(loginResponse);
+    await mountLogin();
+
+    await fillCredentialsAndSubmit();
+
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('.el-form-item__error').exists()).toBe(false);
   });
 });

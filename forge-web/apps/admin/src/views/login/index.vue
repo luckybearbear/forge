@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { FormInstance, FormRules } from 'element-plus';
+import type { LoginRequest } from '@forge/web-shared';
 import {
   clearRememberedUsername,
   getRememberedUsername,
@@ -11,7 +12,8 @@ import {
 } from '@forge/web-shared';
 
 /**
- * 登录页（admin 表单）：记住我只存账号不存密码（shared cache，30 天）；
+ * 登录页（admin 表单，双身份入口）：记住我只存账号不存密码（shared cache，30 天）；
+ * 可选"租户编码"非空 → 后端按 MEMBER 全语义登录（租户管理员），留空 → 平台管理员原路径；
  * 登录成功存 token → redirect 参数回放（守卫写入的站内路径）→ 缺省 /dashboard。
  */
 const route = useRoute();
@@ -20,6 +22,7 @@ const router = useRouter();
 const formRef = ref<FormInstance>();
 const loading = ref(false);
 const form = reactive({
+  tenantCode: '',
   username: '',
   password: '',
   remember: false,
@@ -43,7 +46,11 @@ async function handleSubmit(): Promise<void> {
   if (!valid) return;
   loading.value = true;
   try {
-    const res = await login({ username: form.username, password: form.password });
+    // 租户编码可选：留空（含空白）不上送该键，后端按平台路径分流（Task 2 已实现）
+    const payload: LoginRequest = { username: form.username, password: form.password };
+    const tenantCode = form.tenantCode.trim();
+    if (tenantCode) payload.tenantCode = tenantCode;
+    const res = await login(payload);
     setAccessToken(res.token, res.expiresAt);
     if (form.remember) setRememberedUsername(form.username);
     else clearRememberedUsername();
@@ -66,6 +73,13 @@ async function handleSubmit(): Promise<void> {
         <h3 class="login-title">Forge 管理台</h3>
       </template>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" size="large">
+        <el-form-item label="租户编码（可选）" prop="tenantCode">
+          <el-input
+            v-model="form.tenantCode"
+            placeholder="租户编码（平台管理员留空）"
+            autocomplete="organization"
+          />
+        </el-form-item>
         <el-form-item label="账号" prop="username">
           <el-input v-model="form.username" placeholder="admin" autocomplete="username" />
         </el-form-item>
