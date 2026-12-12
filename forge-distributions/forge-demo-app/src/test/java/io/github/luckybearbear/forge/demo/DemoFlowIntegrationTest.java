@@ -311,6 +311,12 @@ class DemoFlowIntegrationTest extends AbstractIntegrationTest {
         assertThat(moldList.get("icon")).isEqualTo("Grid");
         assertThat(moldList.get("sort")).isEqualTo(110);
         assertThat(moldList.get("visible")).isEqualTo(true);
+        // version=0 钉死（task8-review I-1 防回潮）：漏列则 @Version(Long) 乐观锁首脏更新 NPE
+        // （DEFECT-1，V202611190100 同缺陷补丁先例）——seed 行显式 version=0 为仓库既定口径；
+        // BIGINT 列 JDBC getObject 返回 Long，经 Number.longValue() 比较免装箱类型歧义
+        assertThat(((Number) moldDir.get("version")).longValue())
+                .as("乐观锁 version 非空（DEFECT-1 防回潮）").isEqualTo(0L);
+        assertThat(((Number) moldList.get("version")).longValue()).isEqualTo(0L);
 
         // ② exchange:task:view 菜单翻转（差异点：type=MENU）+ 路由元数据齐全
         Map<String, Object> exchTask = permissionRow("exchange:task:view");
@@ -355,7 +361,7 @@ class DemoFlowIntegrationTest extends AbstractIntegrationTest {
     /** 按 code 取权限字典行（deleted=FALSE）；行缺失时 queryForMap 直接抛错即红。 */
     private Map<String, Object> permissionRow(String code) {
         return jdbcTemplate.queryForMap("""
-                SELECT id, code, name, type, parent_id, path, component, icon, sort, visible
+                SELECT id, code, name, type, parent_id, path, component, icon, sort, visible, version
                 FROM auth_permission WHERE code = ? AND deleted = FALSE""", code);
     }
 

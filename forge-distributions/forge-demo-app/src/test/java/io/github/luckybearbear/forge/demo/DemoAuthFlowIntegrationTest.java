@@ -251,12 +251,12 @@ class DemoAuthFlowIntegrationTest extends AbstractIntegrationTest {
         assertThat(tenantComponents).containsExactly("system/tenant/index");
 
         // Task 8 seed 的模具管理根目录：mold-dir(DIR) → mold:list(MENU) 路由元数据下发
-        List<String> tenantMenuPaths = JsonPath.read(response.getBody(),
+        List<String> moldDirChildren = JsonPath.read(response.getBody(),
                 "$..[?(@.code=='mold-dir')].children[*].code");
-        assertThat(tenantMenuPaths).containsExactly("mold:list");
-        List<String> moldListPaths = JsonPath.read(response.getBody(),
+        assertThat(moldDirChildren).containsExactly("mold:list");
+        List<String> moldListPath = JsonPath.read(response.getBody(),
                 "$..[?(@.code=='mold:list')].path");
-        assertThat(moldListPaths).containsExactly("/mold/list");
+        assertThat(moldListPath).containsExactly("/mold/list");
     }
 
     // ---- 场景 6：logout 吊销当前 token → 旧 token 再用 401 ----
