@@ -4,7 +4,7 @@
  * 契约值集本体（后端枚举名的字符串字面量联合）在 `@forge/web-shared` 的 enums——类型形态、不做运行时
  * 共享；此处放 admin 内需要在运行时判定的分组（成员引用 shared 类型，漂移在编译期显形）。
  */
-import type { ExchangeTaskStatus } from '@forge/web-shared';
+import type { ExchangeTaskStatus, ExchangeTaskType } from '@forge/web-shared';
 
 /**
  * 引入引出任务终态集合：轮询见终态即停（进行中 = PENDING / RUNNING，即全集减本集合）。
@@ -29,7 +29,7 @@ export const EXCHANGE_TASK_STATUS_TAG_TYPES: Record<ExchangeTaskStatus, Exchange
   CANCELED: 'info',
 };
 
-/** 引入引出任务状态 → 中文文案（状态 tag 显示文本）。 */
+/** 引入引出任务状态 → 中文文案（状态 tag 显示文本；任务中心页状态过滤下拉复用同组）。 */
 export const EXCHANGE_TASK_STATUS_LABELS: Record<ExchangeTaskStatus, string> = {
   PENDING: '排队中',
   RUNNING: '进行中',
@@ -37,4 +37,10 @@ export const EXCHANGE_TASK_STATUS_LABELS: Record<ExchangeTaskStatus, string> = {
   PARTIAL_SUCCESS: '部分成功',
   FAILED: '失败',
   CANCELED: '已取消',
+};
+
+/** 引入引出任务方向 → 中文文案（任务中心页类型列显示与类型过滤下拉）。 */
+export const EXCHANGE_TASK_TYPE_LABELS: Record<ExchangeTaskType, string> = {
+  IMPORT: '导入',
+  EXPORT: '导出',
 };
