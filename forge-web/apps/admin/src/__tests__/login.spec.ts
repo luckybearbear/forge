@@ -141,7 +141,11 @@ describe('登录页可选租户编码（双身份入口）', () => {
     await tenantInput().setValue('t1');
     await fillCredentialsAndSubmit();
 
-    expect(login).toHaveBeenCalledWith({ username: 'admin', password: 'Admin@123', tenantCode: 't1' });
+    expect(login).toHaveBeenCalledWith({
+      username: 'admin',
+      password: 'Admin@123',
+      tenantCode: 't1',
+    });
   });
 
   it('租户编码留空提交：payload 不含 tenantCode 键（非空串占位）', async () => {
