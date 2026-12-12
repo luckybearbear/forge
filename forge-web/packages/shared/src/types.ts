@@ -160,3 +160,16 @@ export interface ExchangeTaskDTO {
 export interface CreateExportRequest {
   modelKey: string;
 }
+
+/**
+ * 模具视图（demo 域 GET /molds 行载体，后端 MoldView 同构：demo/mold/controller/admin）。
+ * status 为 MoldStatus 枚举 name（IN_SERVICE/UNDER_MAINTENANCE/RETIRED）；specification 可空。
+ * id 本为 String UUID（全局 Long→String 契约下亦无数值形态）。
+ */
+export interface MoldView {
+  id: string;
+  moldNumber: string;
+  name: string;
+  specification: string | null;
+  status: string;
+}

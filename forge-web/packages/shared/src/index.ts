@@ -43,3 +43,4 @@ export * from './api/auth';
 export * from './api/tenant';
 export * from './api/permission';
 export * from './api/exchange';
+export * from './api/mold';
