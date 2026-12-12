@@ -217,9 +217,11 @@ class DemoAuthFlowIntegrationTest extends AbstractIntegrationTest {
 
     /**
      * ADMIN 角色经 TenantInitializationService 的<b>字典全量授权差集</b>机制自动含新菜单码
-     * （V202611190000 seed：dashboard/sys-dir/tenant:manage + role:manage 转 MENU）——admin token
-     * 的 /menus 应见全部 MENU 节点 + sys-dir 目录（祖先链补全），且 API 型权限点（authorities
-     * 虽含之）不进菜单树；路由元数据（path/component）随节点下发（前端动态路由的驱动数据）。
+     * （V202611190000 seed：dashboard/sys-dir/tenant:manage + role:manage 转 MENU；Task 8
+     * 追加 seed——V202612111000 exchange:task:view BUTTON→MENU 挂 sys-dir、V202612111100
+     * mold-dir/mold-list 两行挂根目录 mold-dir）——admin token 的 /menus 应见全部 MENU 节点
+     * + 可见 DIR（祖先链补全），且 API 型权限点（authorities 虽含之）不进菜单树；路由元数据
+     * （path/component）随节点下发（前端动态路由的驱动数据）。
      */
     @Test
     void menusForAdminIncludesAllMenuNodes() {
@@ -229,21 +231,32 @@ class DemoAuthFlowIntegrationTest extends AbstractIntegrationTest {
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat((String) JsonPath.read(response.getBody(), "$.code")).isEqualTo("OK");
 
-        // 全 MENU 可见（seed 三 MENU + role:manage 转 MENU）+ DIR 由后代可见性补全；API 码不进树
+        // 全 MENU 可见（既有 MENU + Task 8 翻转/新 seed 的 exchange:task:view、mold:list）
+        // + DIR 由后代可见性补全；API 码不进树
         List<String> allCodes = JsonPath.read(response.getBody(), "$..code");
-        assertThat(allCodes).contains("dashboard", "sys-dir", "tenant:manage", "role:manage");
+        assertThat(allCodes).contains("dashboard", "sys-dir", "tenant:manage", "role:manage",
+                "mold-dir", "mold:list", "exchange:task:view");
         assertThat(allCodes).doesNotContain("mold:create", "user:manage", "org:manage");
 
-        // 树形与路由元数据：sys-dir 为根目录，children 按 sort 升序 [tenant:manage(110), role:manage(120)]
+        // 树形与路由元数据：sys-dir 为根目录，children 按 sort 升序
+        // [tenant:manage(110), role:manage(120), exchange:task:view(130)——Task 8 菜单翻转]
         List<String> sysDirChildren = JsonPath.read(response.getBody(),
                 "$..[?(@.code=='sys-dir')].children[*].code");
-        assertThat(sysDirChildren).containsExactly("tenant:manage", "role:manage");
+        assertThat(sysDirChildren).containsExactly("tenant:manage", "role:manage", "exchange:task:view");
         List<String> tenantPaths = JsonPath.read(response.getBody(),
                 "$..[?(@.code=='tenant:manage')].path");
         assertThat(tenantPaths).containsExactly("/system/tenants");
         List<String> tenantComponents = JsonPath.read(response.getBody(),
                 "$..[?(@.code=='tenant:manage')].component");
         assertThat(tenantComponents).containsExactly("system/tenant/index");
+
+        // Task 8 seed 的模具管理根目录：mold-dir(DIR) → mold:list(MENU) 路由元数据下发
+        List<String> tenantMenuPaths = JsonPath.read(response.getBody(),
+                "$..[?(@.code=='mold-dir')].children[*].code");
+        assertThat(tenantMenuPaths).containsExactly("mold:list");
+        List<String> moldListPaths = JsonPath.read(response.getBody(),
+                "$..[?(@.code=='mold:list')].path");
+        assertThat(moldListPaths).containsExactly("/mold/list");
     }
 
     // ---- 场景 6：logout 吊销当前 token → 旧 token 再用 401 ----

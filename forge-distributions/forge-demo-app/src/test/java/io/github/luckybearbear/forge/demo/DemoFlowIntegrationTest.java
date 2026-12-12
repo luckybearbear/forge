@@ -13,6 +13,7 @@ import io.github.luckybearbear.forge.service.identity.app.UserService;
 import io.github.luckybearbear.forge.service.tenant.app.TenantService;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * （@ApplicationModuleListener 事务提交后异步投递）。租户隔离/越权/审计的专项验收见
  * {@link DemoAuthFlowIntegrationTest}（八场景）；mold admin 分页列表端点（tenant-admin-console-identity
  * Task 7 = exchange-web-components 冻结计划 Task 2：仓储 keyword 过滤 + /admin-api 面授权门禁）
- * 见 {@link #moldsAdminPage()}。
+ * 见 {@link #moldsAdminPage()}；菜单/权限 seed 与存量 ADMIN 授权回填（tenant-admin-console-identity
+ * Task 8 = 冻结计划 Task 3）的 JDBC 断言见 {@link #seedMenuAndBackfillAdminGrants()}。
  */
 @SpringBootTest(classes = ForgeDemoApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -268,6 +270,93 @@ class DemoFlowIntegrationTest extends AbstractIntegrationTest {
         assertThat(response.getStatusCode().value())
                 .as("admin login %s/%s: %s", tenantCode, username, response.getBody()).isEqualTo(200);
         return JsonPath.read(response.getBody(), "$.data.token");
+    }
+
+    // ---- 菜单/权限 seed + 存量 ADMIN 授权回填（tenant-admin-console-identity Task 8 = 冻结计划 Task 3）----
+
+    /**
+     * 冻结 Task 3 Step 1 的失败 JDBC 断言（迁移在 Step 2 才落，先红）：
+     * <ol>
+     *   <li>①模具管理两行 seed 在场——DIR（{@code mold-dir}，path {@code /mold}，icon Coin，
+     *       sort 50）+ MENU（{@code mold:list}，parent 挂 DIR、path {@code /mold/list}、
+     *       component {@code demo/mold/index}、icon Grid、sort 110、visible TRUE——冻结 Interfaces
+     *       逐列钉死，防「行在而菜单不可用」半态）；</li>
+     *   <li>②{@code exchange:task:view} 行菜单翻转齐全——<b>type=MENU</b>（本计划差异点：
+     *       visibleMenus 只认 MENU 型，漏翻=菜单对所有人不可见且无测试红——Review Focus 5；
+     *       role:manage 先例实际含 SET type='MENU'，冻结文本漏写）+ path/component/parent/icon/sort。</li>
+     *   <li>③存量回填：<b>每一条</b> {@code code='ADMIN'} 角色对四码（mold-dir/mold:list/
+     *       mold:import/mold:export）均有 auth_role_permission 行（join 计数断言 = 4×角色数）。</li>
+     *   <li>④VIEWER 角色（seeder 建，仅 mold:read）不持 mold:list——回填只扫 ADMIN，窄权不自动扩张。</li>
+     * </ol>
+     *
+     * <p><b>不计数 auth_permission 总行数</b>（Task 7 跨任务备忘）：全局表测试期被夹具行污染，
+     * 行数断言脆弱——逐码 existence 断言天然免疫。全局表查询在无租户上下文线程直接执行
+     * （auth_permission/auth_role 判别式豁免或全局，与 Task 7 夹具 INSERT 同口径）。</p>
+     */
+    @Test
+    void seedMenuAndBackfillAdminGrants() {
+        // ① 模具管理 DIR + MENU 两行（冻结 Interfaces 逐列）
+        Map<String, Object> moldDir = permissionRow("mold-dir");
+        assertThat(moldDir.get("type")).isEqualTo("DIR");
+        assertThat(moldDir.get("path")).isEqualTo("/mold");
+        assertThat(moldDir.get("icon")).isEqualTo("Coin");
+        assertThat(moldDir.get("sort")).isEqualTo(50);
+
+        Map<String, Object> moldList = permissionRow("mold:list");
+        assertThat(moldList.get("type")).isEqualTo("MENU");
+        assertThat(moldList.get("name")).isEqualTo("模具管理");
+        assertThat(moldList.get("parent_id")).isEqualTo(moldDir.get("id"));
+        assertThat(moldList.get("path")).isEqualTo("/mold/list");
+        assertThat(moldList.get("component")).isEqualTo("demo/mold/index");
+        assertThat(moldList.get("icon")).isEqualTo("Grid");
+        assertThat(moldList.get("sort")).isEqualTo(110);
+        assertThat(moldList.get("visible")).isEqualTo(true);
+
+        // ② exchange:task:view 菜单翻转（差异点：type=MENU）+ 路由元数据齐全
+        Map<String, Object> exchTask = permissionRow("exchange:task:view");
+        assertThat(exchTask.get("type")).as("差异点：BUTTON→MENU 翻转（Review Focus 5）")
+                .isEqualTo("MENU");
+        assertThat(exchTask.get("parent_id")).isEqualTo("perm-node-dir-sys");
+        assertThat(exchTask.get("path")).isEqualTo("/exchange/tasks");
+        assertThat(exchTask.get("component")).isEqualTo("exchange/task/index");
+        assertThat(exchTask.get("icon")).isEqualTo("Tickets");
+        assertThat(exchTask.get("sort")).isEqualTo(130);
+        assertThat(exchTask.get("visible")).isEqualTo(true);
+
+        // ③ 存量回填：每一条 ADMIN 角色四码齐（join 计数 = 4×角色数；先守底防空集 vacuous 绿）
+        Integer adminRoles = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM auth_role WHERE code = 'ADMIN' AND deleted = FALSE",
+                Integer.class);
+        assertThat(adminRoles).as("种子 ADMIN 角色在场（t-mfg/t-mold 各一）").isGreaterThanOrEqualTo(2);
+        Integer grantedPairs = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM auth_role r
+                JOIN auth_role_permission rp ON rp.role_id = r.id AND rp.deleted = FALSE
+                JOIN auth_permission p ON p.id = rp.permission_id AND p.deleted = FALSE
+                WHERE r.code = 'ADMIN' AND r.deleted = FALSE
+                  AND p.code IN ('mold-dir', 'mold:list', 'mold:import', 'mold:export')""",
+                Integer.class);
+        assertThat(grantedPairs).as("每条 ADMIN 角色四码授权行齐（幂等回填后无缺无重）")
+                .isEqualTo(4 * adminRoles);
+
+        // ④ VIEWER 窄权不自动扩张（先守底防 VIEWER 缺席的 vacuous 绿）
+        Integer viewerRoles = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM auth_role WHERE code = 'VIEWER' AND deleted = FALSE",
+                Integer.class);
+        assertThat(viewerRoles).as("种子 VIEWER 角色在场（t-mold）").isGreaterThanOrEqualTo(1);
+        Integer viewerWithMoldList = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM auth_role r
+                JOIN auth_role_permission rp ON rp.role_id = r.id AND rp.deleted = FALSE
+                JOIN auth_permission p ON p.id = rp.permission_id AND p.deleted = FALSE
+                WHERE r.code = 'VIEWER' AND r.deleted = FALSE AND p.code = 'mold:list'""",
+                Integer.class);
+        assertThat(viewerWithMoldList).as("VIEWER 不持 mold:list").isZero();
+    }
+
+    /** 按 code 取权限字典行（deleted=FALSE）；行缺失时 queryForMap 直接抛错即红。 */
+    private Map<String, Object> permissionRow(String code) {
+        return jdbcTemplate.queryForMap("""
+                SELECT id, code, name, type, parent_id, path, component, icon, sort, visible
+                FROM auth_permission WHERE code = ? AND deleted = FALSE""", code);
     }
 
     private static RestTemplate noThrowRestTemplate() {
