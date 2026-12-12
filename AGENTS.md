@@ -4,10 +4,10 @@
 
 ## 验证分层（最重要——不要全量跑测试）
 
-- **任务级验证一律两段式**，不要用 `-pl <模块> -am test` 一步式（会把全部上游模块的测试——含 platform 层容器测试——重跑一遍）：
+- **任务级验证一律两段式**，不要用 `-pl <模块> -am test` 一步式（会把全部上游模块的测试——含 platform 层容器测试——重跑一遍；2026-12-12 实测 exchange 样本：一步式 213s，两段式 104~127s）：
   ```bash
-  # 第一段：上游只编译安装，不跑测试
-  JAVA_HOME="D:/devloper/soft/jdk-25.0.5+8" ./mvnw -pl <目标模块> -am -DskipTests install
+  # 第一段：上游只编译安装，不跑测试（-T 1C 并行，实测 65s→42s）
+  JAVA_HOME="D:/devloper/soft/jdk-25.0.5+8" ./mvnw -T 1C -pl <目标模块> -am -DskipTests install
   # 第二段：只测受影响模块
   JAVA_HOME="D:/devloper/soft/jdk-25.0.5+8" ./mvnw -pl <目标模块> test
   ```
