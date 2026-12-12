@@ -3,9 +3,11 @@ package io.github.luckybearbear.forge.service.exchange.app;
 import io.github.luckybearbear.forge.platform.security.TenantContextHolder;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeTaskEntity;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeTaskType;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -110,12 +112,25 @@ class VirtualThreadTaskExecutorTest {
         VirtualThreadTaskExecutor executor =
                 new VirtualThreadTaskExecutor(importRunner, mock(ExchangeExportRunner.class), properties);
 
-        doThrow(new RuntimeException("boom")).when(importRunner).run(anyString());
+        doThrow(new RuntimeException("boom")).when(importRunner).run("t-x");
         executor.submit(task(ExchangeTaskType.IMPORT, "t-x", "tenant-x"));
         verify(importRunner, timeout(5000)).run("t-x");
 
-        executor.submit(task(ExchangeTaskType.IMPORT, "t-y", "tenant-y")); // 异常后许可仍可用
-        verify(importRunner, timeout(5000)).run("t-y");
+        // verify(timeout) 在 mock 调用被记录即返回，早于 worker finally 的 permits.release()——
+        // 同步点须是「许可归还」而非「调用记录」：满额提交被拒无副作用（生产语义：PENDING 由
+        // 下轮提交兜底），故轮询重提交直至 t-y 被分发；若许可真被泄漏则 t-y 永不执行、超时红
+        CountDownLatch tyDispatched = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            tyDispatched.countDown();
+            throw new RuntimeException("boom");
+        }).when(importRunner).run("t-y");
+        Awaitility.await("t-y 在异常许可归还后被分发（泄漏则超时红）")
+                .atMost(Duration.ofSeconds(5))
+                .pollInterval(Duration.ofMillis(10))
+                .until(() -> {
+                    executor.submit(task(ExchangeTaskType.IMPORT, "t-y", "tenant-y"));
+                    return tyDispatched.getCount() == 0;
+                });
     }
 
     static ExchangeTaskEntity task(ExchangeTaskType type, String id, String tenantId) {
