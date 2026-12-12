@@ -1,19 +1,33 @@
 package io.github.luckybearbear.forge.demo;
 
 import com.jayway.jsonpath.JsonPath;
+import io.github.luckybearbear.forge.contract.mold.MoldStatus;
+import io.github.luckybearbear.forge.demo.mold.domain.MoldJpaEntity;
+import io.github.luckybearbear.forge.demo.mold.domain.MoldRepository;
 import io.github.luckybearbear.forge.platform.test.AbstractIntegrationTest;
+import io.github.luckybearbear.forge.platform.test.TenantTestSupport;
+import io.github.luckybearbear.forge.service.authorization.app.RoleService;
+import io.github.luckybearbear.forge.service.authorization.app.UserRoleService;
+import io.github.luckybearbear.forge.service.authorization.domain.DataScope;
+import io.github.luckybearbear.forge.service.identity.app.UserService;
+import io.github.luckybearbear.forge.service.tenant.app.TenantService;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.client.ResponseErrorHandler;
 import org.springframework.web.client.RestTemplate;
@@ -28,7 +42,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>业务流全程 mfg-admin（t-mfg 租户，ADMIN 角色=全权限）：登记 → 查询 → 报修 → 异步维修单
  * （@ApplicationModuleListener 事务提交后异步投递）。租户隔离/越权/审计的专项验收见
- * {@link DemoAuthFlowIntegrationTest}（八场景）。
+ * {@link DemoAuthFlowIntegrationTest}（八场景）；mold admin 分页列表端点（tenant-admin-console-identity
+ * Task 7 = exchange-web-components 冻结计划 Task 2：仓储 keyword 过滤 + /admin-api 面授权门禁）
+ * 见 {@link #moldsAdminPage()}。
  */
 @SpringBootTest(classes = ForgeDemoApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -37,6 +53,24 @@ class DemoFlowIntegrationTest extends AbstractIntegrationTest {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    TenantService tenantService;
+
+    @Autowired
+    MoldRepository moldRepository;
+
+    @Autowired
+    RoleService roleService;
+
+    @Autowired
+    UserService userService;
+
+    @Autowired
+    UserRoleService userRoleService;
 
     // Boot 4 removed TestRestTemplate (brief was written against Boot 3 API): plain RestTemplate
     // + random port, with a pass-through error handler (TestRestTemplate never threw on 4xx/5xx
@@ -132,6 +166,108 @@ class DemoFlowIntegrationTest extends AbstractIntegrationTest {
         String docs = rest.getForEntity(url("/v3/api-docs"), String.class).getBody();
         assertThat(docs).contains("/app-api/molds");
         assertThat(docs).contains("/app-api/maintenances");
+    }
+
+    // ---- mold admin 分页列表（tenant-admin-console-identity Task 7 = 冻结计划 Task 2）----
+
+    /**
+     * 冻结 Task 2 Step 1（仓储）+ Step 3（控制器）并入一用例：
+     * <ol>
+     *   <li><b>仓储</b>：{@code pageBy(keyword, pageable)}——keyword 大小写不敏感 contains
+     *       （moldNumber/name），只回匹配两行且定序 {@code moldNumber asc, m.id asc} 沿用；
+     *       {@code pageBy(null, ...)} 回全量。</li>
+     *   <li><b>控制器</b>：持 {@code mold:list} 的用户经 admin 面登录 GET /admin-api/molds → 200
+     *       （Result 壳 code=OK，data 为 MoldView 形状）；仅持 mold:read 的用户（mold-viewer）→
+     *       403 FORGE-0403。</li>
+     * </ol>
+     *
+     * <p><b>权限夹具自建（T15 Ruling：auth_permission 行测试自建，不依赖 seed）</b>：mold:list
+     * 权限字典行 seed 迁移在冻结 Task 3 才落——本用例自建（固定 id {@code perm-it-mold-list}，
+     * {@code ON CONFLICT (code) WHERE deleted=FALSE DO NOTHING} 兼容 seed 行在场后的幂等重跑）；
+     * 授权走专用夹具角色/用户（角色创建 + 全量替换授码 + 用户绑定，同 {@code DemoDataSeeder}
+     * 范式）而非改授 ADMIN/VIEWER——不污染种子基线，且新 userId 无权限快照缓存（授权即时生效，
+     * 免 evict 时序依赖）。token 取 admin 面登录（MEMBER 形态，阶段一 Task 2 语义），与端点所在
+     * /admin-api 面同构。
+     */
+    @Test
+    void moldsAdminPage() {
+        // 0. mold:list 权限行自建（全局表，无租户上下文）
+        jdbcTemplate.update("""
+                INSERT INTO auth_permission (id, code, name, type, created_at, version, deleted)
+                VALUES ('perm-it-mold-list', 'mold:list', '模具列表', 'API', now(), 0, FALSE)
+                ON CONFLICT (code) WHERE deleted = FALSE DO NOTHING""");
+        String moldListPermissionId = jdbcTemplate.queryForObject(
+                "SELECT id FROM auth_permission WHERE code = 'mold:list' AND deleted = FALSE",
+                String.class);
+
+        String tenantId = tenantService.findByCode("t-mfg").id();
+
+        // 1. 夹具：三模具（moldNumber 前缀区分，nanoTime 防跨用例撞 (tenant_id, mold_number) 唯一索引）
+        //    + 仅持 mold:list 的角色/用户（判别式多租户：模具与角色/用户/绑定均在 t-mfg 上下文落库）
+        String prefix = "pgl" + System.nanoTime();
+        TenantTestSupport.runAs(tenantId, () -> {
+            moldRepository.save(new MoldJpaEntity(prefix + "-a1", "分页模具一", "规格A",
+                    MoldStatus.IN_SERVICE));
+            moldRepository.save(new MoldJpaEntity(prefix + "-a2", "分页模具二", "规格B",
+                    MoldStatus.IN_SERVICE));
+            moldRepository.save(new MoldJpaEntity(prefix + "-b1", "分页模具三", "规格C",
+                    MoldStatus.UNDER_MAINTENANCE));
+            String roleId = roleService.create("MOLD_LISTER", "模具列表夹具", DataScope.SELF).id();
+            roleService.assignPermissions(roleId, Set.of(moldListPermissionId));
+            String userId = userService.create("mold-lister", null, "Lister@123").id();
+            userRoleService.assignToUser(userId, Set.of(roleId));
+        });
+
+        // 2. 仓储断言（查询同样须租户上下文——无上下文判别式落平台租户 "0" 恒空，
+        //    ForgeTenantIdentifierResolver）：keyword 大写传入证明不分大小写；匹配两行且定序正确
+        Page<MoldJpaEntity> matched = TenantTestSupport.runAsResult(tenantId,
+                () -> moldRepository.pageBy(prefix.toUpperCase() + "-A", PageRequest.of(0, 20)));
+        assertThat(matched.getContent())
+                .extracting(MoldJpaEntity::getMoldNumber)
+                .containsExactly(prefix + "-a1", prefix + "-a2");
+        // null → 不过滤回全量（本用例三行夹具都在场；同租户其他用例模具不撞前缀）
+        Page<MoldJpaEntity> all = TenantTestSupport.runAsResult(tenantId,
+                () -> moldRepository.pageBy(null, PageRequest.of(0, 20)));
+        assertThat(all.getContent())
+                .extracting(MoldJpaEntity::getMoldNumber)
+                .contains(prefix + "-a1", prefix + "-a2", prefix + "-b1");
+
+        // 3. 控制器：MEMBER token GET /admin-api/molds?keyword=&page=&size= → 200 + MoldView 形状
+        String listerToken = adminLogin("t-mfg", "mold-lister", "Lister@123");
+        ResponseEntity<String> ok = get("/admin-api/molds?keyword=" + prefix.toUpperCase()
+                + "-A&page=0&size=20", listerToken);
+        assertThat(ok.getStatusCode().value()).isEqualTo(200);
+        assertThat((String) JsonPath.read(ok.getBody(), "$.code")).isEqualTo("OK");
+        List<String> matchedNumbers = JsonPath.read(ok.getBody(), "$.data[*].moldNumber");
+        assertThat(matchedNumbers).containsExactly(prefix + "-a1", prefix + "-a2");
+        assertThat((String) JsonPath.read(ok.getBody(), "$.data[0].id")).isNotBlank();
+        assertThat((String) JsonPath.read(ok.getBody(), "$.data[0].name")).isEqualTo("分页模具一");
+        assertThat((String) JsonPath.read(ok.getBody(), "$.data[0].specification")).isEqualTo("规格A");
+        assertThat((String) JsonPath.read(ok.getBody(), "$.data[0].status")).isEqualTo("IN_SERVICE");
+
+        // 无 keyword → 全量
+        ResponseEntity<String> unfiltered = get("/admin-api/molds?page=0&size=20", listerToken);
+        assertThat(unfiltered.getStatusCode().value()).isEqualTo(200);
+        List<String> allNumbers = JsonPath.read(unfiltered.getBody(), "$.data[*].moldNumber");
+        assertThat(allNumbers).contains(prefix + "-a1", prefix + "-a2", prefix + "-b1");
+
+        // 4. 403：仅持 mold:read 的用户（mold-viewer，VIEWER 角色）——mold:list 未授权即 FORGE-0403
+        String viewerToken = adminLogin("t-mold", "mold-viewer", "Viewer@123");
+        ResponseEntity<String> denied = get("/admin-api/molds?page=0&size=20", viewerToken);
+        assertThat(denied.getStatusCode().value()).isEqualTo(403);
+        assertThat((String) JsonPath.read(denied.getBody(), "$.code")).isEqualTo("FORGE-0403");
+    }
+
+    /** admin 端登录（/admin-api/auth/login 带 tenantCode → MEMBER token，阶段一 Task 2 语义）。 */
+    private String adminLogin(String tenantCode, String username, String password) {
+        ResponseEntity<String> response = rest.postForEntity(url("/admin-api/auth/login"),
+                json("""
+                        {"tenantCode":"%s","username":"%s","password":"%s"}"""
+                        .formatted(tenantCode, username, password), null),
+                String.class);
+        assertThat(response.getStatusCode().value())
+                .as("admin login %s/%s: %s", tenantCode, username, response.getBody()).isEqualTo(200);
+        return JsonPath.read(response.getBody(), "$.data.token");
     }
 
     private static RestTemplate noThrowRestTemplate() {

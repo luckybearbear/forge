@@ -24,4 +24,22 @@ public interface MoldRepository extends JpaRepository<MoldJpaEntity, String> {
      */
     @Query("select m from MoldJpaEntity m order by m.moldNumber asc, m.id asc")
     Page<MoldJpaEntity> pageBy(Pageable pageable);
+
+    /**
+     * admin 分页列表（exchange-web-components 冻结计划 Task 2）：keyword 可空——null/blank 由
+     * 调用方归一为 null 后不过滤；命中列 {@code moldNumber}/{@code name} 均不分大小写 contains；
+     * 定序沿用 {@code moldNumber asc, m.id asc}（同上：PG 无 ORDER BY 的分页顺序未定义）。
+     * 租户/软删除过滤由判别式与 @SoftDelete 查询改写自动附加；计数由 Spring Data 派生。
+     *
+     * <p><b>偏差记录（冻结原文技术不可执行）</b>：冻结原文 {@code :keyword is null} 裸参在
+     * PG + Hibernate 7 下报 {@code function lower(bytea) does not exist}——同一参数既用于
+     * {@code is null} 又用于 {@code ||} 拼接时，PG 对未类型化参数推断为 bytea；两处用法显式
+     * {@code cast(... as String)} 后语义不变（集成测试实证），方法签名与 Interface 契约不动。
+     */
+    @Query("select m from MoldJpaEntity m"
+            + " where (cast(:keyword as String) is null"
+            + " or lower(m.moldNumber) like lower(concat('%', cast(:keyword as String), '%'))"
+            + " or lower(m.name) like lower(concat('%', cast(:keyword as String), '%')))"
+            + " order by m.moldNumber asc, m.id asc")
+    Page<MoldJpaEntity> pageBy(String keyword, Pageable pageable);
 }

@@ -12,6 +12,8 @@ import io.github.luckybearbear.forge.platform.core.BusinessException;
 import io.github.luckybearbear.forge.platform.security.TenantContextHolder;
 import java.time.Instant;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +51,17 @@ public class MoldService {
         String tenantId = TenantContextHolder.getRequiredTenantId();
         eventPublisher.publishEvent(new MoldRepairRequested(tenantId, moldId,
                 request.description(), Instant.now()));
+    }
+
+    /**
+     * admin 分页列表委托（exchange-web-components 冻结计划 Task 2，tenant-admin-console-identity
+     * Task 7）：照 MoldController 经本服务的模块内惯例，控制器直注仓储不在计划内。keyword 可空——
+     * null/blank 归一为 null 后不过滤（空白串语义上等同未填）；实体分页交控制器映射 admin 视图
+     * （app 包不反向依赖 controller.admin，同 exchange 双端同构先例）。
+     */
+    public Page<MoldJpaEntity> page(String keyword, Pageable pageable) {
+        String normalized = keyword == null || keyword.isBlank() ? null : keyword;
+        return repository.pageBy(normalized, pageable);
     }
 
     private MoldDTO toDto(MoldJpaEntity entity) {
