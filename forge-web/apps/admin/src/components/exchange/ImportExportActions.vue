@@ -21,8 +21,8 @@ import { useUserStore } from '@/store/user';
  * 导入/导出两条创建路径均在组件内开 TaskProgressDialog 承接进度（spec §3 流向：导出点击→
  * 直接建任务→TaskProgressDialog；Task 6 评审 Important 1 补齐导出承接）。
  *
- * 现状提示：admin 面 `/admin-api/exchange/**` 端点随"租户身份进管理台"裁定裁缓 v2，尚不存在——
- * 本组件是组件资产（单测 mock API 层），不应挂到菜单/路由上。
+ * 现状：admin 面 `/admin-api/exchange/**` 端点已由 ExchangeAdminController 兑现（tenant 计划
+ * Task 6），本组件已挂接到菜单/路由页面（模具管理页 `demo/mold/index`，tenant 计划 Task 10）。
  */
 const props = defineProps<{
   /** 接入模块的 exchange 模型 key（如 mold）。 */
