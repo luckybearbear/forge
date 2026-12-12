@@ -143,6 +143,34 @@ compose rustfs 凭据即上面的 forge/forge123456。）
 全链路冒烟（Testcontainers 真实 PG/Redis + HTTP）见 `DemoExchangeFlowIntegrationTest`；
 服务级 8 端点全覆盖见 forge-service-exchange 的 `ExchangeFlowIntegrationTest`。
 
+## 管理台双身份手检（tenant-admin-console-identity：租户进管理台）
+
+前置：按上文起好 compose 基础设施（PG/Redis）与 demo（8080，`SPRING_PROFILES_ACTIVE=demo`
+铺种子），另开终端起管理台前端（dev 代理 `/admin-api` → 8080，同源转发无须 CORS）：
+
+```bash
+cd forge-web && pnpm install && pnpm --filter @forge/admin dev   # http://localhost:5173
+```
+
+1. **平台管理员原路径登录**：`/login` 只填用户名/口令（identity 种子 `admin`/`admin123`，
+   **租户编码留空**）→ 平台页回归（`/me` 返回 PLATFORM；菜单为平台面）。
+2. **租户管理员登录**：同一登录页租户编码填 `t-mfg`，`mfg-admin`/`Admin@123` → 进入后
+   菜单可见：仪表盘、系统管理（角色/租户）、任务中心（`/exchange/tasks`）、模具管理
+   （`/mold/list`）。
+3. **模具管理 → 引入引出全链路**：模具管理页列表 + 页头三钮（下载模板/导入/导出）——
+   下载模板得 xlsx；按模板列头填行后导入（任务创建、组件内进度弹窗轮询至终态）；发起
+   导出并经任务中心/进度弹窗下载产物。
+4. **任务中心**：按类型/状态过滤、分页、进行中行自动轮询推进至终态、终态行下载产物、
+   PENDING/RUNNING 行可取消。
+5. **存量租户回填**（compose `forge-pgdata` 持久卷场景）：迁移前创建的存量租户经 Flyway
+   增量（V202612111000/V202612111100）+ 存量 ADMIN 授权回填后，**重新登录**即见任务中心
+   与模具管理菜单——权限快照在登录时冻结（见「认证体验流」快照语义），旧 token 不含
+   新码，回填后必须重登才生效。
+
+> **已知限制**：平台管理员点业务菜单（模具管理/任务中心）为空数据、业务操作 403——
+> 租户业务页面请用租户身份登录（PLATFORM 主体不持业务权限码；业务数据按租户判别式
+> 隔离，平台租户视角恒空）。
+
 ## 多租户与事件恢复（Task 11）
 
 - 实体 extends `AbstractTenantEntity`：`@TenantId` 判别式过滤——A/B 租户互不可见、平台视角恒空，
