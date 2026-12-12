@@ -13,7 +13,10 @@ services:
   redis:
     image: redis:8-alpine
     profiles: [infra]
-    ports: ["6379:6379"]
+    # 宿主映射 16379：避开本机服务版 Redis（Windows 6379 常被带密码的 redis-server.exe 服务占用，
+    # 映射 6379 会静默失效）。容器内仍是 6379——compose 网络内服务互连不受影响；
+    # 宿主侧连 compose redis 用 SPRING_DATA_REDIS_PORT=16379（无密码）。
+    ports: ["16379:6379"]
   # S3 兼容对象存储（引入引出文件可选后端；demo 默认 forge.storage.type=local 不依赖本服务）
   rustfs:
     image: rustfs/rustfs:1.0.7

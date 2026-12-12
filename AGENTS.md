@@ -22,6 +22,7 @@
 - **前端构建顺序**：admin build 消费 shared 的 dist 产物——`@forge/web-shared` 类型变更后须先 `pnpm --filter @forge/web-shared build` 再 build admin。
 - **前端工具链**：`forge-web/` pnpm workspace；便携 Node 22 PATH 前缀（`D:\devloper\soft\`）。
 - **集成测试全容器化**（Testcontainers PG/Redis/RustFS，无 Docker 自动 skip）。
+- **本机 Redis 6379 是服务版（带密码，其他项目在用，勿停/勿占）**：compose redis 宿主映射已改 **16379**（容器内仍 6379）；宿主侧跑 demo 连 compose redis 加 `SPRING_DATA_REDIS_PORT=16379`（无密码），连本机服务版则给 `SPRING_DATA_REDIS_PASSWORD`（见 `docs/development/ide-setup.md` 速查表）。
 
 ## 仓库惯例
 

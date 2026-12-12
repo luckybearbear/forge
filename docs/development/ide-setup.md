@@ -107,8 +107,8 @@ compilation using JDK 7 and newer only
 
 | 症状 | 根因 | 解法 |
 |---|---|---|
-| `NOAUTH Authentication required`（连接 localhost:6379） | 本机 Windows 服务版 Redis 带密码；demo 引了 security-starter，seeder 角色缓存 evict 首次触 Redis 即炸 | launch.json 加 `SPRING_DATA_REDIS_PASSWORD`；密码在本机 Redis 安装目录 `redis.windows-service.conf` 的 `requirepass` 行（服务名 `Redis`，`sc qc Redis` 可查路径）。或换容器端口：`SPRING_DATA_REDIS_PORT: 16379` + `docker run -d -p 16379:6379 redis:8-alpine` |
-| `docker compose --profile infra` 的 redis 起不来 | 本机 6379 被服务版 Redis 占用 | 本机开发用服务版即可；compose 的 PG/Redis 留给 CI/容器环境 |
+| `NOAUTH Authentication required`（连接 localhost:6379） | Boot 缺省连的是**本机 Windows 服务版 Redis**（带密码，6379 保留给本机其他项目使用，勿停）；demo 引了 security-starter，seeder 角色缓存 evict 首次触 Redis 即炸 | 连 **compose** 的 redis：`SPRING_DATA_REDIS_PORT: 16379`（compose 已改映射 16379，无密码）；坚持连本机服务版：launch.json 加 `SPRING_DATA_REDIS_PASSWORD`（密码在本机 Redis 安装目录 `redis.windows-service.conf` 的 `requirepass` 行，服务名 `Redis`，`sc qc Redis` 可查路径） |
+| ~~compose 的 redis 起不来（6379 被占）~~ 已修复 | —— | compose redis 宿主映射已改为 **16379**（2026-12-12），与本地服务版 Redis 6379 不再冲突；容器内仍 6379，compose 网络内互连不受影响 |
 | PG 报库不存在 | forge_demo 库未建 | `docker exec <pg容器> psql -U postgres -c "CREATE DATABASE forge_demo"` |
 | 前端 `rolldown ... Cannot find native binding` | 在 **WSL** 里跑了 Windows 侧安装的 node_modules（原生二进制平台不符） | 退出 WSL 回宿主侧跑（Git Bash `source <node22-env.sh>` 或 PowerShell `$env:Path="D:\devloper\soft\node-v22x;"+$env:Path`）。坚持 WSL 需独立克隆+在 WSL 内 install，勿混用 |
 | Git Bash 跑 docker run 时容器路径被篡改（如 PGDATA 变 `C:/Program Files/Git/...`） | MSYS 路径转换 | 命令前缀 `MSYS_NO_PATHCONV=1` |

@@ -15,19 +15,20 @@ postgres 服务三元组一致），以环境变量覆盖：`FORGE_DB_URL` / `FO
 `FORGE_DB_PASSWORD`。业务表由 Flyway（`db/migration`，demo 自身 + 四服务/审计 starter jar 内迁移）
 初始化；`event_publication`（Modulith 事件登记表）由 `spring.modulith.events.jdbc.schema-initialization.enabled=true`
 自动建表；JPA `ddl-auto=validate` 仅校验映射、不建表。**Redis 必备**（security 的 token 存储 +
-authorization 的权限快照缓存），连接走 Boot 缺省 `localhost:6379`（与 compose 的 redis 服务一致，
-异地部署经 `spring.data.redis.host/port` 覆盖）。
+authorization 的权限快照缓存），连接走 Boot 缺省 `localhost:6379`——Windows 本机该端口常是服务版
+Redis（带密码，供其他项目使用，勿停），连 **compose** 的 redis 用 `SPRING_DATA_REDIS_PORT=16379`
+（无密码）；异地部署经 `spring.data.redis.host/port` 覆盖。
 
 本地基础设施二选一：
 
 1. compose（含 Redis，认证链依赖）：仓库根 `docker compose --profile infra up -d`
-   （PG 5432 / Redis 6379，库 forge / 用户 forge / 密码 forge），再补建 demo 库后启动
+   （PG 5432 / Redis 宿主 16379，库 forge / 用户 forge / 密码 forge），再补建 demo 库后启动
    （默认凭据即 forge/forge，无需再传 FORGE_DB_USERNAME/FORGE_DB_PASSWORD）：
 
    ```bash
    docker exec -it $(docker ps -qf name=postgres) psql -U forge -d forge \
      -c "CREATE DATABASE forge_demo"
-   JAVA_HOME=<jdk25> ./mvnw -pl forge-distributions/forge-demo-app -am spring-boot:run
+   JAVA_HOME=<jdk25> SPRING_DATA_REDIS_PORT=16379 ./mvnw -pl forge-distributions/forge-demo-app -am spring-boot:run
    ```
 
 2. 常驻 PostgreSQL（本机已占 5432 的实例）：建独立库 `forge_demo` 后以环境变量指向，
@@ -145,8 +146,9 @@ compose rustfs 凭据即上面的 forge/forge123456。）
 
 ## 管理台双身份手检（tenant-admin-console-identity：租户进管理台）
 
-前置：按上文起好 compose 基础设施（PG/Redis）与 demo（8080，`SPRING_PROFILES_ACTIVE=demo`
-铺种子），另开终端起管理台前端（dev 代理 `/admin-api` → 8080，同源转发无须 CORS）：
+前置：按上文起好 compose 基础设施（PG/Redis）与 demo（8080，`SPRING_PROFILES_ACTIVE=demo` +
+`SPRING_DATA_REDIS_PORT=16379` 铺种子——连 compose 的 redis，避开本机服务版 6379），另开终端起
+管理台前端（dev 代理 `/admin-api` → 8080，同源转发无须 CORS）：
 
 ```bash
 cd forge-web && pnpm install && pnpm --filter @forge/admin dev   # http://localhost:5173

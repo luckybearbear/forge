@@ -50,7 +50,8 @@ MSYS_NO_PATHCONV=1 docker run -d --name forge-pg -e PGDATA=/var/lib/postgresql/d
 Demo（forge-demo-app）连 PostgreSQL 运行，本地基础设施二选一（详细步骤见
 `forge-distributions/forge-demo-app/README.md`）：
 
-1. **compose**：仓库根 `docker compose --profile infra up -d`（PG 5432 / Redis 6379；
+1. **compose**：仓库根 `docker compose --profile infra up -d`（PG 5432 / Redis 宿主 16379——避开
+   本机服务版 Redis 的 6379；
    库 forge / 用户 forge / 密码 forge），再补建 demo 库后启动（Demo 凭据默认即 forge/forge）：
    `docker exec -it $(docker ps -qf name=postgres) psql -U forge -d forge -c "CREATE DATABASE forge_demo"`
    然后启动 Demo（无需额外环境变量）。
