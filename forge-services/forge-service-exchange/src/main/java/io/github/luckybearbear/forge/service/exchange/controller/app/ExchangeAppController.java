@@ -10,6 +10,7 @@ import io.github.luckybearbear.forge.service.exchange.app.ExchangeFileService;
 import io.github.luckybearbear.forge.service.exchange.app.ExchangeModelRegistry;
 import io.github.luckybearbear.forge.service.exchange.app.ExchangeTaskService;
 import io.github.luckybearbear.forge.service.exchange.app.TaskExecutor;
+import io.github.luckybearbear.forge.service.exchange.controller.ExcelUploadGuard;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeFileEntity;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeTaskEntity;
 import io.github.luckybearbear.forge.service.exchange.domain.ExchangeTaskStatus;
@@ -53,8 +54,9 @@ import org.springframework.web.multipart.MultipartFile;
  * （@EnableMethodSecurity）由消费应用 forge-security-starter 激活。
  *
  * <p><b>上传入口守卫</b>（spec §9 宏/白名单裁定）：magic number 白名单 {@code 50 4B}（xlsx/zip）
- * 或 {@code D0 CF 11 E0}（xls OLE2），非白名单 EXCH-0415（HTTP 415），不只看扩展名；大小上限
- * 由 {@link ExchangeFileService#store} 二道封顶（EXCH-0415）。
+ * 或 {@code D0 CF 11 E0}（xls OLE2），非白名单 EXCH-0415（HTTP 415），不只看扩展名；守卫单源
+ * {@link ExcelUploadGuard}（admin 镜像控制器共用）；大小上限由 {@link ExchangeFileService#store}
+ * 二道封顶（EXCH-0415）。
  */
 @RestController
 @RequestMapping("/exchange")
@@ -211,26 +213,11 @@ public class ExchangeAppController {
     }
 
     /**
-     * 上传双守卫（spec §9 宏拒绝裁定）：① 扩展名白名单 {@code .xlsx/.xls}（大小写不敏感）——
-     * 宏容器（.xlsm/.xltm）同为 zip 魔数，仅凭 magic number 放行即绕过宏拒绝；② magic number
-     * {@code 50 4B}（zip）或 {@code D0 CF 11 E0}（xls OLE2）——不只看扩展名。任一不满足
-     * EXCH-0415（HTTP 415）。
+     * 上传双守卫（spec §9 宏拒绝裁定）单源自 {@link ExcelUploadGuard}（exchange-web-components
+     * 冻结计划 Task 1 Step 2 抽取——app/admin 双端共用，守卫语义漂移面收敛于守卫类）。
      */
     private static void requireExcelMagic(byte[] content, String filename) {
-        String lower = filename.toLowerCase();
-        if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")) {
-            throw BusinessException.of(ExchangeErrorCodes.EXCH_FILE_REJECTED, filename)
-                    .withHttpStatus(415);
-        }
-        boolean zip = content.length >= 2
-                && (content[0] & 0xFF) == 0x50 && (content[1] & 0xFF) == 0x4B;
-        boolean ole2 = content.length >= 4
-                && (content[0] & 0xFF) == 0xD0 && (content[1] & 0xFF) == 0xCF
-                && (content[2] & 0xFF) == 0x11 && (content[3] & 0xFF) == 0xE0;
-        if (!zip && !ole2) {
-            throw BusinessException.of(ExchangeErrorCodes.EXCH_FILE_REJECTED, filename)
-                    .withHttpStatus(415);
-        }
+        ExcelUploadGuard.requireExcelMagic(content, filename);
     }
 
     private static byte[] readAll(MultipartFile file) {

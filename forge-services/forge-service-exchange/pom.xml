@@ -34,5 +34,9 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-webmvc-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-platform-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.awaitility</groupId><artifactId>awaitility</artifactId><scope>test</scope></dependency>
+    <!-- admin 面真实 token 形态集成断言（tenant 计划 Task 6 差异点①）：真实安全链 + 方法安全
+         （ForgeSecurityAutoConfiguration/@EnableMethodSecurity/TokenAuthFilter），与
+         forge-service-tenant Task 1 Step 4 测试类路径先例同款（生产依赖零引入） -->
+    <dependency><groupId>io.github.luckybearbear</groupId><artifactId>forge-security-starter</artifactId><scope>test</scope></dependency>
   </dependencies>
 </project>

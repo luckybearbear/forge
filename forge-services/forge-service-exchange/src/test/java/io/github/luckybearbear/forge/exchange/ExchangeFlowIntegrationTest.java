@@ -677,8 +677,9 @@ class ExchangeFlowIntegrationTest extends AbstractIntegrationTest {
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }
 
-    /** 本测试内建 xlsx 字节工厂（T14 单测同款：POI 直写一行表头 + 数据行）。 */
-    private static byte[] xlsx(String[]... rows) {
+    /** xlsx 字节工厂（T14 单测同款：POI 直写一行表头 + 数据行）；包内共享——admin 面集成测试
+     * （ExchangeAdminApiIntegrationTest）复用单源，不复制夹具。 */
+    static byte[] xlsx(String[]... rows) {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             var sheet = workbook.createSheet("Sheet1");
             writeRow(sheet.createRow(0), new String[] {"编码", "状态"});
