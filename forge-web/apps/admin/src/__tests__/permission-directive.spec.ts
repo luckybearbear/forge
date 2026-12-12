@@ -14,6 +14,7 @@ const meOf = (authorities: string[]): MeResponse => ({
   tenantId: null,
   userType: 'ADMIN',
   authorities,
+  username: 'admin',
 });
 
 /** 宿主组件：绑定值取响应式 ref（值变化触发重渲染 → updated 钩子重评）。 */

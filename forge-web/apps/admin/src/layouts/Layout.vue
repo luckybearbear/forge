@@ -21,7 +21,7 @@ const userStore = useUserStore();
 
 const menus = computed(() => permissionStore.menus);
 const activeMenu = computed(() => route.path);
-const account = computed(() => userStore.me?.userId ?? '-');
+const account = computed(() => userStore.me?.username ?? '-');
 const changePasswordVisible = ref(false);
 
 function onCommand(command: string | number | object): void {

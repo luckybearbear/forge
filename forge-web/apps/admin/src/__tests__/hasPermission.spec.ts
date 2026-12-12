@@ -11,6 +11,7 @@ const meOf = (authorities: string[]): MeResponse => ({
   tenantId: null,
   userType: 'ADMIN',
   authorities,
+  username: 'admin',
 });
 
 describe('checkPermission / hasPermission', () => {

@@ -42,7 +42,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 双端登录编排：app 登录（租户校验→用户查询→密码→权限集→token）/ admin 登录（双身份分流——
  * 请求带租户编码等价 app 登录全语义（MEMBER token），否则平台管理员全局表直查（PLATFORM
  * token），见 {@link #adminLogin}）/ logout（吊销当前 token）/ me（SecurityContext 快照）/
- * admin 自助改密（{@link #changeAdminPassword}——种子口令更换通道，旧 token 全吊销）。
+ * admin 自助改密（{@link #changeAdminPassword}——按 token userType 分流：PLATFORM 种子口令
+ * 更换通道 / MEMBER 租户用户自助改密，旧 token 全吊销）/ me（SecurityContext 快照 +
+ * username 查表回填）。
  *
  * <p><b>登录上下文管理（@TenantId 判别式与租户上下文）</b>：
  * <ul>
@@ -54,7 +56,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *     但 <b>OSIV 开启时 REQUIRES_NEW 不足以恢复判别式租户</b>（demo 全栈实证：appLogin 恒
  *     IDENT-0401）——消费应用必须关闭 OSIV（{@code spring.jpa.open-in-view=false}，见
  *     docs/architecture/dependency-rules.md 与 demo application.yaml）；Phase 3 评估系统性方案。</li>
- * <li>admin 登录查 platform_admin 全局表（无 @TenantId）——无租户上下文直查即可，不涉及判别式。</li>
+ * <li>admin 登录双身份（tenant-admin-console-identity Task 2）：请求带租户编码等价 app 登录——
+ *     租户上下文管理同 app 登录（appLogin 内显式 set/finally clear）；空租户编码走平台管理员
+ *     全局表直查（platform_admin 无 @TenantId，无租户上下文直查即可，不涉及判别式）。</li>
  * </ul>
  *
  * <p><b>坏凭据不泄露存在性</b>：用户不存在、密码错误、账号停用三种情形同一 {@code IDENT-0401}
@@ -66,10 +70,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * service-authorization 未装配（identity 独立运行/测试）时缺省空权限集 + 首次 warn 一次；
  * Task 6 装配后登录 grant 自动携带真实权限点。
  *
- * <p><b>token 语义</b>：app 端 grant=(userId, tenantId, "MEMBER", 权限集)；admin 端
+ * <p><b>token 语义</b>：app 端 grant=(userId, tenantId, "MEMBER", 权限集)；admin 端双身份——
+ * 租户编码登录 grant=(userId, tenantId, "MEMBER", 业务权限集)（与 app 端同构）；空租户编码
  * grant=(adminId, null, "PLATFORM", [PLATFORM])——tenantId=null 即平台 token（TokenAuthFilter 不填充
- * 租户上下文，2a 行为）；authorities 仅含 {@link AuthorizationConstants#PLATFORM_AUTHORITY}
- * （/admin-api/** 面准入，不含业务权限点——平台侧细粒度管控属后续演进）。TTL 取
+ * 租户上下文，2a 行为），authorities 恰含 {@link AuthorizationConstants#PLATFORM_AUTHORITY}
+ * （平台面控制器类级准入信号，不含业务权限点——平台侧细粒度管控属后续演进）。TTL 取
  * {@code forge.security.token-ttl}（与 TokenAuthFilter 滑动续期窗口同源，默认 8h）。
  */
 @Service
@@ -99,6 +104,7 @@ public class AuthService {
     private final ApplicationEventPublisher eventPublisher;
     private final Duration tokenTtl;
     private final TransactionTemplate tenantReadTx;
+    private final TransactionTemplate tenantWriteTx;
     private final AtomicBoolean permissionsAbsentWarned = new AtomicBoolean();
 
     public AuthService(TenantQueryService tenantQueryService,
@@ -121,6 +127,10 @@ public class AuthService {
         this.tenantReadTx = new TransactionTemplate(transactionManager);
         this.tenantReadTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.tenantReadTx.setReadOnly(true);
+        // MEMBER 改密写入与 tenantReadTx 同理（REQUIRES_NEW 开新会话保证判别式在 setTenantId 之后解析），
+        // 但不 readOnly——实体更新需 flush
+        this.tenantWriteTx = new TransactionTemplate(transactionManager);
+        this.tenantWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /** app 端登录：租户校验（TENANT-0404[404]/TENANT-0423）→用户查询→密码→权限集→token。 */
@@ -183,20 +193,34 @@ public class AuthService {
     }
 
     /**
-     * admin 自助改密（PUT /admin-api/auth/password，最终评审 Important-2——闭合种子口令 admin/admin123
-     * 的默认凭据暴露面）：SecurityContext 取当前 {@link ForgeAuthentication} 的 userId 定位
-     * platform_admin（全局表，无判别式）→ 旧密码错 {@code IDENT-0401}（与登录同码同文案，防以改密
-     * 通道探测）→ 新密码弱 {@code IDENT-0400}（复用 {@link UserService#requireStrongPassword} 同一
-     * 规则）→ 更新 hash → 发布 {@link UserPasswordChanged}（tenantId=null, userId=adminId）——
-     * admin 端 grant 的 userId 即 adminId（见 {@link #adminLogin}），security-starter 监听器
-     * revokeByUserId 即吊销该管理员全部既有 token（含本次改密所用 token——自助改密后需重登，安全方向）。
+     * admin 自助改密（PUT /admin-api/auth/password，按 token userType 分流——tenant-admin-console-identity
+     * Task 3）：
+     * <ul>
+     * <li><b>PLATFORM</b>（种子口令更换通道，最终评审 Important-2——闭合 admin/admin123 默认凭据
+     *     暴露面）：SecurityContext 的 userId 定位 platform_admin（全局表，无判别式）→ 旧密码错
+     *     {@code IDENT-0401} → 新密码弱 {@code IDENT-0400}（复用 {@link UserService#requireStrongPassword}
+     *     同一规则）→ 更新 hash → 发布 {@link UserPasswordChanged}(tenantId=null, userId=adminId)。</li>
+     * <li><b>MEMBER</b>（租户用户自助改密——app 端只有管理式 {@code PUT /users/{id}/password}，此为
+     *     新增自助通道）：{@code setTenantId(forge.tenantId)} + {@code tenantWriteTx}（REQUIRES_NEW
+     *     开新会话保证判别式在 setTenantId 之后解析，同"登录上下文管理"第 1/2 条）下 findById 定位
+     *     identity_user（判别式天然拦截他租户 id——未命中对 {@link #DUMMY_PASSWORD_HASH} 恒时垫底，
+     *     不泄露存在性）→ 旧密码错/弱密码同码同规则 → 更新 hash → 发布
+     *     {@link UserPasswordChanged}(tenantId, userId)。</li>
+     * </ul>
+     * 两分支 grant 的 userId 即主体 id（见 {@link #adminLogin}），security-starter 监听器
+     * revokeByUserId 吊销该主体全部既有 token（含本次改密所用 token——自助改密后需重登，安全方向；
+     * MEMBER 与租户停用 {@code revokeByTenantId} 联动语义同构）。
      */
     @Transactional
     public void changeAdminPassword(String oldPassword, String newPassword) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (!(authentication instanceof ForgeAuthentication forge)) {
-            // 不可达防线：/admin-api/** 面经 TokenAuthFilter 认证（PLATFORM authority）后才会到达
+            // 不可达防线：/admin-api/** 面经 TokenAuthFilter 认证后才会到达
             throw BusinessException.of(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
+        }
+        if (USER_TYPE_MEMBER.equals(forge.getUserType())) {
+            changeMemberPassword(forge, oldPassword, newPassword);
+            return;
         }
         PlatformAdminEntity admin = adminRepository.findById(forge.getUserId()).orElse(null);
         // 恒时同路线（admin 主体未命中也对 DUMMY hash 执行等代价比较，不泄露存在性）
@@ -210,16 +234,60 @@ public class AuthService {
         eventPublisher.publishEvent(new UserPasswordChanged(null, admin.getId(), Instant.now()));
     }
 
-    /** 当前认证主体快照（/me）：非 ForgeAuthentication（如未认证且被放行到达服务层）返回 null。 */
+    /** MEMBER 分流（语义见 {@link #changeAdminPassword}）：租户上下文内恒时校验→弱校验→更新 hash→事件。 */
+    private void changeMemberPassword(ForgeAuthentication forge, String oldPassword, String newPassword) {
+        TenantContextHolder.setTenantId(forge.getTenantId());
+        try {
+            tenantWriteTx.execute(tx -> {
+                IdentityUserEntity user = userRepository.findById(forge.getUserId()).orElse(null);
+                // 恒时同路线（未命中也对 DUMMY hash 执行等代价比较，不泄露存在性/租户内 id 有效性）
+                boolean matched = passwordHasher.matches(oldPassword,
+                        user != null ? user.getPasswordHash() : DUMMY_PASSWORD_HASH);
+                if (user == null || !matched) {
+                    throw BusinessException.of(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
+                }
+                UserService.requireStrongPassword(newPassword);
+                user.setPasswordHash(passwordHasher.hash(newPassword));
+                return null;
+            });
+            eventPublisher.publishEvent(
+                    new UserPasswordChanged(forge.getTenantId(), forge.getUserId(), Instant.now()));
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    /**
+     * 当前认证主体快照（/me）：非 ForgeAuthentication（如未认证且被放行到达服务层）返回 null；
+     * {@code username} 为显示名查表回填（PLATFORM→platform_admin.username 全局表直查；
+     * MEMBER→identity user.username 判别式下命中本租户行，租户上下文管理同 {@link #appLogin}；
+     * 主体不存在 null——防御，spec §3.5）。
+     */
     public MeResponse currentUser() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication instanceof ForgeAuthentication forge) {
             return new MeResponse(forge.getUserId(), forge.getTenantId(), forge.getUserType(),
                     forge.getAuthorities().stream()
                             .map(GrantedAuthority::getAuthority)
-                            .collect(Collectors.toUnmodifiableSet()));
+                            .collect(Collectors.toUnmodifiableSet()),
+                    usernameOf(forge));
         }
         return null;
+    }
+
+    /** username 查表回填（语义见 {@link #currentUser}）：双身份各查各表，未命中 null。 */
+    private String usernameOf(ForgeAuthentication forge) {
+        if (USER_TYPE_PLATFORM.equals(forge.getUserType())) {
+            return adminRepository.findById(forge.getUserId())
+                    .map(PlatformAdminEntity::getUsername).orElse(null);
+        }
+        TenantContextHolder.setTenantId(forge.getTenantId());
+        try {
+            return tenantReadTx.execute(tx -> userRepository.findById(forge.getUserId())
+                    .map(IdentityUserEntity::getUsername).orElse(null));
+        } finally {
+            TenantContextHolder.clear();
+        }
     }
 
     /**

@@ -33,10 +33,12 @@ describe('shared types 同构形状', () => {
       tenantId: null,
       userType: 'ADMIN',
       authorities: ['PLATFORM'],
+      username: 'admin',
     };
     expect(req.username).toBe('admin');
     expect(res.tenantId).toBeNull();
     expect(me.authorities).toContain('PLATFORM');
+    expect(me.username).toBe('admin');
   });
 
   it('MenuNode/PermissionNode：MenuNodeDTO 同构（含路由元数据六列）', () => {

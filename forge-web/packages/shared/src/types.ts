@@ -26,12 +26,14 @@ export interface LoginResponse {
   tenantId: string | null;
 }
 
-/** /me 响应：当前认证主体快照（token 快照语义）；admin 端 tenantId=null、authorities 含 PLATFORM 常量。 */
+/** /me 响应：当前认证主体快照（token 快照语义）；admin 端双身份——PLATFORM 形态 tenantId=null、authorities 含 PLATFORM 常量，MEMBER 形态带 tenantId 与业务权限集。 */
 export interface MeResponse {
   userId: string;
   tenantId: string | null;
   userType: string;
   authorities: string[];
+  /** 显示名（后端查表回填：PLATFORM→平台管理员 username、MEMBER→租户用户 username；主体不存在 null——防御）。 */
+  username: string | null;
 }
 
 /** 自助改密请求：成功后后端吊销该管理员全部既有 token（含本请求所用）——前端需清态跳登录。 */

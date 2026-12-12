@@ -23,6 +23,7 @@ import io.github.luckybearbear.forge.service.identity.app.AdminLoginRequest;
 import io.github.luckybearbear.forge.service.identity.app.AppLoginRequest;
 import io.github.luckybearbear.forge.service.identity.app.AuthService;
 import io.github.luckybearbear.forge.service.identity.app.LoginResponse;
+import io.github.luckybearbear.forge.service.identity.app.MeResponse;
 import io.github.luckybearbear.forge.service.identity.app.UserService;
 import io.github.luckybearbear.forge.service.identity.controller.app.AuthAppController;
 import io.github.luckybearbear.forge.service.identity.domain.IdentityUserRepository;
@@ -419,6 +420,136 @@ class IdentityServiceIntegrationTest extends AbstractIntegrationTest {
             SecurityContextHolder.clearContext();
         }
         assertThat(authService.adminLogin(new AdminLoginRequest("admin", "admin123", null)).token()).isNotBlank();
+    }
+
+    /**
+     * MEMBER 自助改密分流（tenant-admin-console-identity Task 3）：{@code changeAdminPassword} 按
+     * token userType 分流——MEMBER 定位 identity 租户用户（判别式下命中本租户行）→ 旧密码错
+     * IDENT-0401（与登录同码）→ 新密码弱 IDENT-0400 → 成功更新 hash + 发布
+     * {@code UserPasswordChanged(tenantId, userId)}（tenantId 非空——监听器 revokeByUserId 吊销该
+     * 用户全部 MEMBER token，改密后重登语义与 app 端一致）。
+     *
+     * <p>恒时同路线钉死：密码错路径恰一次 bcrypt（主体命中对真实 hash 比较）；主体未命中（幽灵
+     * userId）恰一次且对 DUMMY 垫底比较（同 {@link #adminChangePasswordRotatesCredentialAndRevokesAllAdminTokens}
+     * 平台分支口径）。
+     */
+    @Test
+    void memberChangePasswordRotatesCredentialAndRevokesMemberTokens() {
+        tenants.register(tenant(TENANT_ACME, "mem-pwd", "ENABLED"));
+        UserDTO created = TenantTestSupport.runAsResult(TENANT_ACME,
+                () -> userService.create("mem-pwd-user", null, "Passw0rd123"));
+        LoginResponse member = authService.adminLogin(
+                new AdminLoginRequest("mem-pwd-user", "Passw0rd123", "mem-pwd"));
+        assertThat(tokenStore.resolve(member.token())).isPresent();
+
+        try {
+            runAsAdmin(member.token());
+
+            // ① 旧密码错 → IDENT-0401（恰一次 bcrypt——主体命中对真实 hash 比较）
+            hasher.resetMatchesCount();
+            assertThat(catchAdminChangePassword("WrongOld1x", "NewPass456x").errorCode())
+                    .isEqualTo(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
+            assertThat(hasher.resetMatchesCount()).isEqualTo(1);
+
+            // ② 新密码弱 → IDENT-0400（旧密码正确，弱校验复用 UserService.requireStrongPassword）
+            assertThat(catchAdminChangePassword("Passw0rd123", "short1").errorCode())
+                    .isEqualTo(IdentityErrorCodes.IDENT_PASSWORD_TOO_WEAK);
+
+            // ③ 成功：更新 hash + 发布 UserPasswordChanged(tenantId, userId)
+            assertThat(recorder.passwordChanged.stream()
+                    .filter(e -> e.userId().equals(created.id())).toList()).isEmpty();
+            authService.changeAdminPassword("Passw0rd123", "NewPass456x");
+            java.util.List<UserPasswordChanged> events = recorder.passwordChanged.stream()
+                    .filter(e -> e.userId().equals(created.id())).toList();
+            assertThat(events).hasSize(1);
+            assertThat(events.getFirst().tenantId()).isEqualTo(TENANT_ACME);
+            assertThat(events.getFirst().userId()).isEqualTo(created.id());
+            assertThat(events.getFirst().occurredAt()).isNotNull();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // ④ 吊销联动：该用户全部 MEMBER token 即时吊销（revokeByUserId——grant.userId 即用户 id）
+        assertThat(tokenStore.resolve(member.token())).isEmpty();
+
+        // ⑤ 重登语义：旧密码登录失败、新密码可登（经 admin 面租户分支）
+        assertThat(catchAdminLogin("mem-pwd", "mem-pwd-user", "Passw0rd123").errorCode())
+                .isEqualTo(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
+        assertThat(authService.adminLogin(new AdminLoginRequest("mem-pwd-user", "NewPass456x", "mem-pwd"))
+                .userId()).isEqualTo(created.id());
+
+        // ⑥ 恒时垫底：幽灵 userId（本租户上下文内 findById 未命中）恰一次 bcrypt（对 DUMMY 比较）
+        StoredToken ghost = tokenStore.create(
+                new TokenGrant("ghost-user-id", TENANT_ACME, AuthService.USER_TYPE_MEMBER, Set.of()),
+                java.time.Duration.ofSeconds(60));
+        try {
+            runAsAdmin(ghost.token());
+            hasher.resetMatchesCount();
+            assertThat(catchAdminChangePassword("Anything1x", "NewPass456x").errorCode())
+                    .isEqualTo(IdentityErrorCodes.IDENT_BAD_CREDENTIALS);
+            assertThat(hasher.resetMatchesCount()).isEqualTo(1);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    /**
+     * MeResponse.username 回填（Task 3）：PLATFORM 回 platform_admin.username、MEMBER 回
+     * identity user.username（findById 判别式下命中本租户行）；主体不存在（幽灵 userId，双形态）
+     * username=null（防御，spec §3.5）。userId/tenantId/userType/authorities 快照语义不变。
+     */
+    @Test
+    void currentUserFillsUsernameForBothIdentitiesAndNullWhenPrincipalMissing() {
+        tenants.register(tenant(TENANT_ACME, "me-name", "ENABLED"));
+        TenantTestSupport.runAs(TENANT_ACME, () -> userService.create("me-named", null, "Passw0rd123"));
+
+        // PLATFORM：回平台管理员 username
+        LoginResponse platform = authService.adminLogin(new AdminLoginRequest("admin", "admin123", null));
+        try {
+            runAsAdmin(platform.token());
+            MeResponse me = authService.currentUser();
+            assertThat(me.userType()).isEqualTo(AuthService.USER_TYPE_PLATFORM);
+            assertThat(me.userId()).isEqualTo(platform.userId());
+            assertThat(me.username()).isEqualTo("admin");
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // MEMBER：回租户用户 username（判别式下命中本租户行）
+        LoginResponse member = authService.adminLogin(
+                new AdminLoginRequest("me-named", "Passw0rd123", "me-name"));
+        try {
+            runAsAdmin(member.token());
+            MeResponse me = authService.currentUser();
+            assertThat(me.userType()).isEqualTo(AuthService.USER_TYPE_MEMBER);
+            assertThat(me.tenantId()).isEqualTo(TENANT_ACME);
+            assertThat(me.username()).isEqualTo("me-named");
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // 主体不存在 → username=null（双形态防御）：幽灵 grant 造 token 后按 TokenAuthFilter 同构填充
+        StoredToken ghostPlatform = tokenStore.create(
+                new TokenGrant("ghost-admin-id", null, AuthService.USER_TYPE_PLATFORM,
+                        Set.of(AuthorizationConstants.PLATFORM_AUTHORITY)),
+                java.time.Duration.ofSeconds(60));
+        try {
+            runAsAdmin(ghostPlatform.token());
+            assertThat(authService.currentUser().username()).isNull();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        StoredToken ghostMember = tokenStore.create(
+                new TokenGrant("ghost-user-id", TENANT_ACME, AuthService.USER_TYPE_MEMBER, Set.of()),
+                java.time.Duration.ofSeconds(60));
+        try {
+            runAsAdmin(ghostMember.token());
+            MeResponse me = authService.currentUser();
+            assertThat(me.userType()).isEqualTo(AuthService.USER_TYPE_MEMBER);
+            assertThat(me.username()).isNull();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test
